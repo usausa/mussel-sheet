@@ -9,6 +9,8 @@ using MusselSheet.Internal;
 
 public sealed partial class MusselSheetView
 {
+    private const int MaxDayMarks = 42;
+
     internal async Task ReportAsync(Task task)
     {
         try
@@ -120,6 +122,7 @@ public sealed partial class MusselSheetView
             CommitMode == SheetCommitMode.Wait ? "wait" : "optimistic",
             IsAuto(Width) && IsAuto(Height),
             CustomEditor is not null,
+            DayMark is not null,
             AllowInsertRows,
             AllowDeleteRows,
             AllowInsertColumns,
@@ -252,6 +255,25 @@ public sealed partial class MusselSheetView
         catch (ObjectDisposedException)
         {
         }
+    }
+
+    internal List<ScriptDayMark?> GetDayMarks(string start, int count)
+    {
+        List<ScriptDayMark?> marks = [];
+        if ((DayMark is not { } dayMark) || !DateOnly.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first))
+        {
+            return marks;
+        }
+
+        var end = Math.Min(first.DayNumber + Math.Clamp(count, 0, MaxDayMarks), DateOnly.MaxValue.DayNumber + 1);
+        for (var number = first.DayNumber; number < end; number++)
+        {
+            var mark = dayMark(DateOnly.FromDayNumber(number));
+            var color = mark?.Color?.Trim();
+            marks.Add(mark is null ? null : new ScriptDayMark(String.IsNullOrEmpty(mark.Label) ? null : mark.Label, mark.Off ? true : null, (color is not null) && SheetStyles.IsSafeColor(color) ? color : null));
+        }
+
+        return marks;
     }
 
     private async Task InvokeScriptAsync(string identifier, params object?[] args)

@@ -115,6 +115,9 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         view.IsDisposed ? Task.FromCanceled<string[]?>(new CancellationToken(true)) : SuggestionsAsync(row, column, text);
 
     [JSInvokable]
+    public Task<JsonElement> GetDayMarksAsync(string start, int count) => RunAsync(() => Task.FromResult(SheetScriptJson.ToElement(view.GetDayMarks(start, count))));
+
+    [JSInvokable]
     public Task<bool> OpenCustomEditorAsync(int row, int column) => RunAsync(() => Task.FromResult(view.OpenCustomEditor(row, column)));
 
     [JSInvokable]

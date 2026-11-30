@@ -11,4 +11,5 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(PasteResult))]
 [JsonSerializable(typeof(ClipboardText))]
 [JsonSerializable(typeof(List<ScriptShift>))]
+[JsonSerializable(typeof(List<ScriptDayMark?>))]
 internal sealed partial class SheetScriptJsonContext : JsonSerializerContext;

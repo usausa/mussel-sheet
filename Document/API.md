@@ -1,6 +1,6 @@
 # MusselSheet API reference
 
-The components, their event arguments, `CellEditContext`, `CellDisplayContext` and `AddMusselSheet` are in `MusselSheet`. Everything else is in `MusselSheet.Core`, which has no UI and also works on a server.
+The components, their event arguments, `CellEditContext`, `CellDisplayContext`, `SheetDayMark` and `AddMusselSheet` are in `MusselSheet`. Everything else is in `MusselSheet.Core`, which has no UI and also works on a server.
 
 The behaviour is in the [specification](SPEC.md).
 
@@ -29,6 +29,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `ValidationMode` | `SheetValidationMode` | `Stay` | On a validation error: `Stay` in the cell, `Revert`, or `AcceptAndMark` |
 | `UndoLimit` | `int` | `100` | Number of undo steps |
 | `CustomEditor`, `CustomDisplay` | `RenderFragment<CellEditContext>?`, `RenderFragment<CellDisplayContext>?` | `null` | Templates of `CellKind.Custom` cells; `CellSettings.Editor` tells them apart |
+| `DayMark` | `Func<DateOnly, SheetDayMark?>?` | `null` | Marks of days in the calendar of `Date` cells, such as days off and holidays: `Label` (the tooltip of the day), `Off` (filled with `--mussel-sheet-off-bg` within the month) and `Color` (of the date, as cell colors); called for the 42 days of each month the calendar shows |
 
 ### Events
 
@@ -193,7 +194,7 @@ var copy = Sheet.FromDesign(SheetDesignJson.Read(json), functions);
 
 English and Japanese are built in. `JapaneseLanguage`, `JapaneseTexts` and `JapaneseCharacters` are in `MusselSheet.Languages.Japanese`. A language of your own is written the same way: see Languages in the [specification](SPEC.md).  
 
-`SheetCommands`: `Edit`, `ClearContents`, `Undo`, `Redo`, `SelectAll`, `FillDown`, `FillRight`, `Today`, `FillSelection`, `Menu`, `OpenList`, `MoveNext`, `MovePrevious`, `TabNext`, `TabPrevious`, `Cancel` and `NewLine`.  
+`SheetCommands`: `Edit`, `ClearContents`, `Undo`, `Redo`, `SelectAll`, `SelectRow`, `SelectColumn`, `FillDown`, `FillRight`, `Today`, `CurrentTime`, `FillSelection`, `Menu`, `OpenList`, `MoveNext`, `MovePrevious`, `TabNext`, `TabPrevious`, `Cancel` and `NewLine`.  
 
 ## 🎨 Theme
 
@@ -219,11 +220,11 @@ These are for the sheet only. Set them on `.mussel-sheet` or on a `class` given 
 | `--mussel-sheet-border-color`, `--mussel-sheet-outer-border` | Cell borders without a color, and the `border` of the sheet |
 | `--mussel-sheet-active-color`, `--mussel-sheet-inactive-color` | The active cell and the fill handle, with and without focus. Without focus, the inactive color also draws the border and the caps of the selection |
 | `--mussel-sheet-active-text-color` | Text and marks on the active color and the check color: the selected day of the calendar and the mark of a checked box |
-| `--mussel-sheet-selection-bg`, `--mussel-sheet-selection-border`, `--mussel-sheet-inactive-selection-bg`, `--mussel-sheet-fill-range-color` | The selected range with focus, the fill of the selection without focus, and the range being filled |
+| `--mussel-sheet-selection-bg`, `--mussel-sheet-selection-border`, `--mussel-sheet-inactive-selection-bg`, `--mussel-sheet-fill-range-color`, `--mussel-sheet-copy-color` | The selected range with focus, the fill of the selection without focus, the range being filled, and the moving line around copied cells (the active color by default) |
 | `--mussel-sheet-check-size`, `--mussel-sheet-check-color`, `--mussel-sheet-check-border` | Checkboxes |
 | `--mussel-sheet-freeze-color`, `--mussel-sheet-changed-color` | The line of frozen rows and columns, and the mark of `ShowChanges` |
 | `--mussel-sheet-focus-bg`, `--mussel-sheet-popup-shadow` | The highlighted item of a popup, and the shadow of popups |
-| `--mussel-sheet-sunday-color`, `--mussel-sheet-saturday-color` | Weekends of the calendar |
+| `--mussel-sheet-sunday-color`, `--mussel-sheet-saturday-color`, `--mussel-sheet-off-bg` | Weekends of the calendar, and days off of `DayMark` |
 | `--mussel-sheet-note-bg`, `--mussel-sheet-note-color`, `--mussel-sheet-note-border` | The note of `InputMessage` |
 | `--mussel-sheet-sticky-top` | Where the column headers stop when the page scrolls a sheet without `Height`. Under a fixed page header, set its height here and as `scroll-padding-top` of `html` |
 

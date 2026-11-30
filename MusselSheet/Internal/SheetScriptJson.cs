@@ -23,6 +23,8 @@ internal static class SheetScriptJson
 
     public static JsonElement ToElement(List<ScriptShift> value) => JsonSerializer.SerializeToElement(value, SheetScriptJsonContext.Default.ListScriptShift);
 
+    public static JsonElement ToElement(List<ScriptDayMark?> value) => JsonSerializer.SerializeToElement(value, SheetScriptJsonContext.Default.ListScriptDayMark);
+
     private static JsonElement ParseNull()
     {
         using var document = JsonDocument.Parse("null");

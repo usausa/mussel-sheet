@@ -10,6 +10,7 @@ internal sealed record ScriptOptionsData(
     string CommitMode,
     bool Autosize,
     bool CustomEditor,
+    bool DayMarks,
     bool AllowInsertRows,
     bool AllowDeleteRows,
     bool AllowInsertColumns,

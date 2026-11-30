@@ -26,6 +26,7 @@
     --mussel-sheet-selection-border: var(--mussel-sheet-active-color);
     --mussel-sheet-inactive-selection-bg: rgb(110 119 129 / 12%);
     --mussel-sheet-fill-range-color: #5f6368;
+    --mussel-sheet-copy-color: var(--mussel-sheet-active-color);
     --mussel-sheet-check-size: 18px;
     --mussel-sheet-check-color: var(--mussel-sheet-active-color);
     --mussel-sheet-check-border: #6e7781;
@@ -33,6 +34,7 @@
     --mussel-sheet-focus-bg: #e8f0fe;
     --mussel-sheet-sunday-color: #cf222e;
     --mussel-sheet-saturday-color: #1a73e8;
+    --mussel-sheet-off-bg: #f8f9fa;
     --mussel-sheet-outer-border: 1px solid var(--mussel-sheet-grid-color);
     --mussel-sheet-grid-line: var(--mussel-sheet-grid-color);
     --mussel-sheet-freeze-color: #6e7781;
@@ -71,6 +73,7 @@
     --mussel-sheet-focus-bg: rgb(110 168 254 / 16%);
     --mussel-sheet-sunday-color: #f2495c;
     --mussel-sheet-saturday-color: #6ea8fe;
+    --mussel-sheet-off-bg: #262624;
     --mussel-sheet-freeze-color: #8e8c86;
     --mussel-sheet-note-bg: #3b3820;
     --mussel-sheet-note-color: #f0efec;
@@ -475,6 +478,37 @@
     pointer-events: none;
 }
 
+.mussel-sheet-copy-range {
+    --mussel-sheet-copy-edge-top: 2px;
+    --mussel-sheet-copy-edge-left: 2px;
+    --mussel-sheet-copy-edge-bottom: 2px;
+    --mussel-sheet-copy-edge-right: 2px;
+    position: absolute;
+    box-sizing: border-box;
+    background-image:
+        linear-gradient(90deg, var(--mussel-sheet-copy-color) 50%, transparent 50%),
+        linear-gradient(90deg, var(--mussel-sheet-copy-color) 50%, transparent 50%),
+        linear-gradient(0deg, var(--mussel-sheet-copy-color) 50%, transparent 50%),
+        linear-gradient(0deg, var(--mussel-sheet-copy-color) 50%, transparent 50%);
+    background-position: 0 0, 0 100%, 0 0, 100% 0;
+    background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+    background-size: 8px var(--mussel-sheet-copy-edge-top), 8px var(--mussel-sheet-copy-edge-bottom), var(--mussel-sheet-copy-edge-left) 8px, var(--mussel-sheet-copy-edge-right) 8px;
+    pointer-events: none;
+    animation: mussel-sheet-copy 0.5s linear infinite;
+}
+
+@keyframes mussel-sheet-copy {
+    to {
+        background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mussel-sheet-copy-range {
+        animation: none;
+    }
+}
+
 .mussel-sheet-probe {
     position: absolute;
     visibility: hidden;
@@ -724,6 +758,10 @@
     border-radius: 4px;
     line-height: 26px;
     cursor: pointer;
+}
+
+.mussel-sheet-cal-day.mussel-sheet-off {
+    background: var(--mussel-sheet-off-bg);
 }
 
 .mussel-sheet-cal-day:hover {

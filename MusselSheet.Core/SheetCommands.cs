@@ -12,11 +12,17 @@ public static class SheetCommands
 
     public const string SelectAll = "selectAll";
 
+    public const string SelectRow = "selectRow";
+
+    public const string SelectColumn = "selectColumn";
+
     public const string FillDown = "fillDown";
 
     public const string FillRight = "fillRight";
 
     public const string Today = "today";
+
+    public const string CurrentTime = "currentTime";
 
     public const string FillSelection = "fillSelection";
 

@@ -91,6 +91,7 @@ public sealed class ScriptJsonTests
             "optimistic",
             true,
             false,
+            true,
             false,
             false,
             false,
@@ -105,7 +106,7 @@ public sealed class ScriptJsonTests
 
         var json = SheetScriptJson.ToElement(options);
 
-        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "lastRowEnter", "commitMode", "autosize", "customEditor", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowFill", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
+        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowFill", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
         Assert.Equal(names, json.EnumerateObject().Select(static x => x.Name));
         Assert.Equal("edit", json.GetProperty("readyKeys").GetProperty("F4").GetString());
         Assert.Equal("cut", json.GetProperty("hiddenMenuItems")[0].GetString());
@@ -123,5 +124,6 @@ public sealed class ScriptJsonTests
         Assert.Equal(4, SheetScriptJson.ToElement(new PasteResult(1, 2, 3, 4, "m")).GetProperty("right").GetInt32());
         Assert.Equal("m", SheetScriptJson.ToElement(new PasteResult(1, 2, 3, 4, "m")).GetProperty("message").GetString());
         Assert.Equal("h", SheetScriptJson.ToElement(new ClipboardText("t", "h")).GetProperty("html").GetString());
+        Assert.Equal("""[null,{"label":"l","off":true,"color":"c"},{}]""", SheetScriptJson.ToElement([null, new ScriptDayMark("l", true, "c"), new ScriptDayMark(null, null, null)]).GetRawText());
     }
 }

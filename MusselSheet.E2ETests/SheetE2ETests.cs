@@ -301,6 +301,212 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell(0, 1)).ToHaveTextAsync(DateTime.Now.ToString("M/d/yyyy", CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public async Task CtrlColonEntersTheCurrentTimeAndShiftSpaceTypesASpaceWhileTyping()
+    {
+        var sample = await OpenAsync("cell-kinds", "server");
+        await sample.Page.Clock.SetFixedTimeAsync(new DateTime(2026, 11, 30, 14, 25, 40, DateTimeKind.Local));
+
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Control+Shift+:");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(5, 1)).ToHaveTextAsync("14:25");
+
+        await sample.Cell(0, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("F2");
+        await sample.Keyboard.TypeAsync("at");
+        await sample.Keyboard.PressAsync("Shift+Space");
+        await sample.Keyboard.PressAsync("Control+:");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(0, 1)).ToHaveTextAsync("at 14:25");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ShiftSpaceAndCtrlSpaceSelectTheRowsAndColumnsOfTheSelectionAndKeepTheActiveCell(string mode)
+    {
+        var sample = await OpenAsync("form", mode);
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Shift+ArrowRight");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B4:C5");
+
+        await sample.Keyboard.PressAsync("Control+Space");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B1:C9");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B4");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Shift+Space");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: A4:D5");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B4");
+
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: A4:D6");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACopyIsOutlinedThroughPastesUntilEscapeOrAChange(string mode)
+    {
+        var sample = await OpenAsync("form", mode);
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        var box = (await outline.BoundingBoxAsync())!;
+        var first = (await sample.Cell(3, 1).BoundingBoxAsync())!;
+        var last = (await sample.Cell(4, 1).BoundingBoxAsync())!;
+        Assert.Equal(first.X, box.X, 2d);
+        Assert.Equal(first.Y, box.Y, 2d);
+        Assert.Equal(last.X + last.Width, box.X + box.Width, 2d);
+        Assert.Equal(last.Y + last.Height, box.Y + box.Height, 2d);
+        Assert.Equal("mussel-sheet-copy", await outline.EvaluateAsync<string>("element => getComputedStyle(element).animationName"));
+
+        await sample.Cell(6, 1).ClickAsync();
+        await sample.DispatchClipboardAsync("paste", "1");
+        await Expect(sample.Cell(6, 1)).ToHaveTextAsync("1");
+        await Expect(outline).ToHaveCountAsync(1);
+
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(outline).ToHaveCountAsync(0);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Keyboard.PressAsync("Delete");
+        await Expect(outline).ToHaveCountAsync(0);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(outline).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Keyboard.TypeAsync("5");
+        await Expect(outline).ToHaveCountAsync(0);
+        await sample.Keyboard.PressAsync("Escape");
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Page.EvaluateAsync("() => document.body.dispatchEvent(new ClipboardEvent('copy', { bubbles: true }))");
+        await Expect(outline).ToHaveCountAsync(0);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Cell(2, 0).ClickAsync();
+        await sample.DispatchClipboardAsync("cut", null);
+        await Expect(outline).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TheOutlineOfACopyEndsWithAFillOrAStructureChange()
+    {
+        var sample = await OpenAsync("form", "server");
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Control+d");
+        await Expect(outline).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Page.Locator(".mussel-sheet-fill").DblClickAsync();
+        await Expect(outline).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await SamplePage.RightClickAsync(sample.RowHeader(4));
+        await sample.MenuItem("insertRowsBelow").ClickAsync();
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "11");
+        await Expect(outline).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TheOutlineOfACopyEndsWhenTheAppRemovesARow()
+    {
+        var sample = await OpenAsync("object-binding", "server");
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(4, 1).ClickAsync();
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await sample.Page.GetByRole(AriaRole.Button, new() { Name = "Remove the first line" }).EvaluateAsync("button => button.click()");
+        await Expect(sample.Cell(3, 0)).ToHaveTextAsync("Ballpoint pen");
+        await Expect(outline).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TheOutlineOfACopyStandsStillWithReducedMotion()
+    {
+        var sample = await OpenAsync("form", "server");
+        await sample.Page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+
+        Assert.Equal("none", await outline.EvaluateAsync<string>("element => getComputedStyle(element).animationName"));
+    }
+
+    [Fact]
+    public async Task TheOutlineOfACopyAcrossTheFrozenColumnDrawsOnlyTheOuterEdges()
+    {
+        var sample = await OpenAsync("large-sheets", "server");
+        var outlines = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(1, 0).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowRight");
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outlines).ToHaveCountAsync(2);
+
+        var edges = await outlines.EvaluateAllAsync<string[]>("elements => elements.map(element => ['top', 'left', 'bottom', 'right'].map(side => element.style.getPropertyValue(`--mussel-sheet-copy-edge-${side}`) || '2px').join(' '))");
+        Assert.Equal(["2px 0px 2px 2px", "2px 2px 2px 0px"], edges.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheCalendarMarksHolidaysAndDaysOffFromDayMark(string mode)
+    {
+        var sample = await OpenAsync("japanese-form", mode);
+        var popup = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open");
+        ILocator Day(string date) => popup.Locator($".mussel-sheet-cal-day[data-date='{date}']");
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("2026/11/23");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+
+        await Expect(Day("2026-11-03")).ToHaveAttributeAsync("title", "文化の日");
+        await Expect(Day("2026-11-03")).ToHaveClassAsync(new Regex("mussel-sheet-off"));
+        await Expect(Day("2026-11-03")).ToHaveCSSAsync("color", "rgb(217, 48, 37)");
+        await Expect(Day("2026-11-07")).ToHaveClassAsync(new Regex("mussel-sheet-off"));
+        await Expect(Day("2026-11-07")).ToHaveCSSAsync("background-color", "rgb(248, 249, 250)");
+        await Expect(Day("2026-11-07")).Not.ToHaveAttributeAsync("title", new Regex("."));
+        await Expect(Day("2026-11-04")).Not.ToHaveClassAsync(new Regex("mussel-sheet-off"));
+        await Expect(Day("2026-11-23")).ToHaveAttributeAsync("title", "勤労感謝の日");
+        await Expect(Day("2026-11-23")).ToHaveClassAsync(new Regex("mussel-sheet-selected"));
+        Assert.Equal(string.Empty, await Day("2026-11-23").EvaluateAsync<string>("element => element.style.color"));
+        await Expect(Day("2026-12-05")).Not.ToHaveClassAsync(new Regex("mussel-sheet-off"));
+
+        await popup.Locator(".mussel-sheet-cal-next").ClickAsync();
+        await Expect(Day("2027-01-01")).ToHaveAttributeAsync("title", "元日");
+        await Expect(Day("2027-01-01")).Not.ToHaveClassAsync(new Regex("mussel-sheet-off"));
+        Assert.Equal(string.Empty, await Day("2027-01-01").EvaluateAsync<string>("element => element.style.color"));
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task RowMenuInsertsAndDeletesDetailRowsThatCanBeUndone(string mode)
@@ -1422,10 +1628,12 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.WaitForHeldCommitsAsync(1);
         await sample.Keyboard.PressAsync("Control+r");
         await sample.Keyboard.PressAsync("Control+d");
+        await sample.Keyboard.PressAsync("Control+:");
+        await sample.Keyboard.PressAsync("Control+Space");
         await sample.Keyboard.PressAsync("Control+f");
         await sample.ReleaseCommitAsync(0);
 
-        Assert.Equal(["r:true", "r:true", "d:true", "f:false"], await sample.Page.EvaluateAsync<string[]>("() => window.keys"));
+        Assert.Equal(["r:true", "r:true", "d:true", "::true", " :true", "f:false"], await sample.Page.EvaluateAsync<string[]>("() => window.keys"));
     }
 
     [Fact]

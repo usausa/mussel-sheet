@@ -191,6 +191,9 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     public RenderFragment<CellDisplayContext>? CustomDisplay { get; set; }
 
     [Parameter]
+    public Func<DateOnly, SheetDayMark?>? DayMark { get; set; }
+
+    [Parameter]
     public EventCallback<CellCommittingEventArgs> CellCommitting { get; set; }
 
     [Parameter]

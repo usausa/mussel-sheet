@@ -49,7 +49,7 @@ const HALFWIDTH_INPUT_MODE = 'url';
 // Option types a character on a Mac
 const IS_MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
 const QUEUED_KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'F2', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-const READY_CTRL_KEYS = new Set(['a', 'd', 'r', ';']);
+const READY_CTRL_KEYS = new Set(['a', 'd', 'r', ';', ':', ' ']);
 
 const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -64,9 +64,12 @@ const COMMAND_KEYS = {
     undo: { key: 'z', ctrl: true },
     redo: { key: 'y', ctrl: true },
     selectAll: { key: 'a', ctrl: true },
+    selectRow: { key: ' ', shift: true },
+    selectColumn: { key: ' ', ctrl: true },
     fillDown: { key: 'd', ctrl: true },
     fillRight: { key: 'r', ctrl: true },
     today: { key: ';', ctrl: true },
+    currentTime: { key: ':', ctrl: true },
     fillSelection: { key: 'Enter', ctrl: true },
     menu: { key: 'F10', shift: true },
     openList: { key: 'ArrowDown', alt: true },
@@ -845,6 +848,15 @@ function today() {
     return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
 }
 
+function currentTime() {
+    const now = new Date();
+    return { h: now.getHours(), m: now.getMinutes() };
+}
+
+export function formatTime(time, reading = DEFAULT_READING) {
+    return `${pad2(time.h)}${reading.time || ':'}${pad2(time.m)}`;
+}
+
 function inDateRange(date, rule) {
     const key = dateKey(date);
     const low = rule.minimum && BOUND_DATE.test(rule.minimum) ? rule.minimum : null;
@@ -1601,6 +1613,16 @@ class SheetController {
             layer.append(piece);
             this.fillRanges[pane] = piece;
         }
+        this.copyRanges = {};
+        for (const [pane, layer] of Object.entries(this.decorLayers)) {
+            const piece = createElement('div', 'mussel-sheet-copy-range');
+            piece.hidden = true;
+            layer.append(piece);
+            this.copyRanges[pane] = piece;
+        }
+        this.copied = null;
+        this.copyToken = 0;
+        this.dayMarks = new Map();
         this.probe = createElement('div', 'mussel-sheet-probe');
         this.frame = createElement('div', 'mussel-sheet-active');
         this.handle = createElement('div', 'mussel-sheet-fill');
@@ -1643,6 +1665,8 @@ class SheetController {
         this.listen(this.sink, 'focus', () => this.syncNote());
         this.listen(this.sink, 'copy', e => this.onCopy(e));
         this.listen(this.sink, 'cut', e => this.onCut(e));
+        this.listen(window, 'copy', e => this.onPageCopy(e), true);
+        this.listen(window, 'cut', e => this.onPageCopy(e), true);
         this.listen(this.sink, 'paste', e => this.onPaste(e));
         this.listen(this.viewport, 'mousedown', e => this.onMouseDown(e));
         this.listen(this.viewport, 'dblclick', e => this.onDoubleClick(e));
@@ -1682,6 +1706,9 @@ class SheetController {
         this.map = new SheetMap(map, this.language);
         const replaced = generation !== this.generation;
         this.generation = generation;
+        if (replaced || (shifts.length > 0)) {
+            this.clearCopy();
+        }
         if (this.state === COMMITTING) {
             this.waitShifts.push(...shifts);
         }
@@ -1851,7 +1878,7 @@ class SheetController {
         hideFloating(this.popup);
         hideFloating(this.menu);
         this.menu.remove();
-        for (const piece of [...Object.values(this.selections), ...Object.values(this.fillRanges)]) {
+        for (const piece of [...Object.values(this.selections), ...Object.values(this.fillRanges), ...Object.values(this.copyRanges)]) {
             piece.remove();
         }
         this.probe.remove();
@@ -2017,10 +2044,32 @@ class SheetController {
         }
 
         e.preventDefault();
-        if (this.hasRange()) {
-            this.copyRange(e);
-        } else {
-            this.copyCell(e);
+        const range = this.fillSource();
+        const written = this.hasRange() ? this.copyRange(e) : this.copyCell(e);
+        this.outlineWhenWritten(written, range);
+    }
+
+    async outlineWhenWritten(written, range) {
+        this.clearCopy();
+        const token = this.copyToken;
+        const ok = await written.catch(() => false);
+        if (!this.disposed && ok && (token === this.copyToken)) {
+            this.copied = range;
+            this.placeCopyRange();
+        }
+    }
+
+    onPageCopy(e) {
+        if (e.target !== this.sink) {
+            this.clearCopy();
+        }
+    }
+
+    clearCopy() {
+        this.copyToken++;
+        if (this.copied) {
+            this.copied = null;
+            this.placeCopyRange();
         }
     }
 
@@ -2030,6 +2079,7 @@ class SheetController {
         }
 
         e.preventDefault();
+        this.clearCopy();
         const cut = this.cutAction();
         const written = this.hasRange() ? this.copyRange(e, true) : this.copyCell(e, true);
         this.cutWhenWritten(written, cut);
@@ -2236,6 +2286,7 @@ class SheetController {
 
     runFill(source, whole, toggle) {
         const active = { r: this.row, c: this.col };
+        this.clearCopy();
         this.runAndSelect(
             () => this.dotnet.invokeMethodAsync('AutoFillAsync', source.top, source.left, source.bottom, source.right, whole.top, whole.left, whole.bottom, whole.right, toggle, this.generation),
             active);
@@ -2390,6 +2441,12 @@ class SheetController {
                 case ';':
                     this.enterToday();
                     return true;
+                case ':':
+                    this.enterCurrentTime();
+                    return true;
+                case ' ':
+                    this.selectLines(false);
+                    return true;
                 case 'enter':
                     this.fillWithActive();
                     return true;
@@ -2417,6 +2474,11 @@ class SheetController {
 
         if (k.shift && !k.alt && EXTEND_KEYS.has(k.key)) {
             this.extendByKey(k.key);
+            return true;
+        }
+
+        if (k.shift && !k.alt && k.key === ' ') {
+            this.selectLines(true);
             return true;
         }
 
@@ -2475,6 +2537,7 @@ class SheetController {
                 }
                 return true;
             case 'Escape':
+                this.clearCopy();
                 return true;
             case 'Delete':
                 if (this.hasRange()) {
@@ -2516,6 +2579,11 @@ class SheetController {
     editingKey(k) {
         if (k.ctrl && !k.alt && k.key === ';') {
             this.insertText(formatDate(today(), this.map.reading));
+            return true;
+        }
+
+        if (k.ctrl && !k.alt && k.key === ':') {
+            this.insertText(formatTime(currentTime(), this.map.reading));
             return true;
         }
 
@@ -2805,6 +2873,7 @@ class SheetController {
     async addRow() {
         const row = this.row;
         const col = this.col;
+        this.clearCopy();
         this.setState(COMMITTING);
         this.updateSink();
         let added = false;
@@ -2948,6 +3017,12 @@ class SheetController {
         }
     }
 
+    enterCurrentTime() {
+        if (this.canEdit(this.currentRule())) {
+            this.startInput(formatTime(currentTime(), this.map.reading));
+        }
+    }
+
     commitInPlace() {
         if (!this.hasRange()) {
             this.commit(null);
@@ -3003,6 +3078,7 @@ class SheetController {
     }
 
     async runRange(method, ...args) {
+        this.clearCopy();
         this.setState(COMMITTING);
         this.updateSink();
         let result = null;
@@ -3172,6 +3248,20 @@ class SheetController {
         }
     }
 
+    selectLines(rows) {
+        if (this.map.isEmpty) {
+            return;
+        }
+
+        const last = { r: this.map.rows - 1, c: this.map.cols - 1 };
+        const here = { r: this.row, c: this.col };
+        if (rows) {
+            this.select({ r: this.anchor.r, c: 0 }, { r: this.extent.r, c: last.c }, here, { scroll: false });
+        } else {
+            this.select({ r: 0, c: this.anchor.c }, { r: last.r, c: this.extent.c }, here, { scroll: false });
+        }
+    }
+
     visibleTopLeft() {
         if (this.opts.autosize) {
             return { r: 0, c: 0 };
@@ -3195,7 +3285,30 @@ class SheetController {
         for (const [pane, element] of Object.entries(this.selections)) {
             element.hidden = !shown.has(pane);
         }
+        this.placeCopyRange();
         this.placeHandle();
+    }
+
+    placeCopyRange() {
+        const range = this.copied;
+        const shown = new Set();
+        if (range && !this.map.isEmpty && (range.bottom < this.map.rows) && (range.right < this.map.cols)) {
+            for (const piece of selectionPieces(range, this.frozenRows, this.frozenCols)) {
+                const element = this.copyRanges[piece.pane];
+                this.drawSelection(element, piece);
+                const style = element.style;
+                style.clipPath = '';
+                style.setProperty('--mussel-sheet-copy-edge-top', piece.edges.top ? '' : '0px');
+                style.setProperty('--mussel-sheet-copy-edge-left', piece.edges.left ? '' : '0px');
+                style.setProperty('--mussel-sheet-copy-edge-bottom', piece.edges.bottom ? '' : '0px');
+                style.setProperty('--mussel-sheet-copy-edge-right', piece.edges.right ? '' : '0px');
+                shown.add(piece.pane);
+            }
+        }
+
+        for (const [pane, element] of Object.entries(this.copyRanges)) {
+            element.hidden = !shown.has(pane);
+        }
     }
 
     placeHandle() {
@@ -3587,6 +3700,7 @@ class SheetController {
     }
 
     async history(redo) {
+        this.clearCopy();
         this.setState(COMMITTING);
         this.updateSink();
         let target = null;
@@ -3918,8 +4032,10 @@ class SheetController {
         }
 
         const todayKey = dateKey(today());
+        const days = [];
         monthGrid(y, m, info.firstDay).forEach(date => {
             const day = createElement('span', 'mussel-sheet-cal-day');
+            days.push(day);
             const key = dateKey(date);
             day.textContent = String(date.d);
             day.dataset.date = key;
@@ -3938,6 +4054,46 @@ class SheetController {
         foot.append(createButton('mussel-sheet-cal-today', messages.calendarToday));
         calendar.append(head, grid, foot);
         this.popup.replaceChildren(calendar);
+        this.markDays(`${y}-${m}`, days);
+    }
+
+    markDays(month, days) {
+        if (!this.opts.dayMarks || (days.length === 0)) {
+            return;
+        }
+
+        let marks = this.dayMarks.get(month);
+        if (!marks) {
+            marks = this.answered(this.dotnet.invokeMethodAsync('GetDayMarksAsync', days[0].dataset.date, days.length)).catch(() => null);
+            this.dayMarks.set(month, marks);
+        }
+
+        marks.then(list => {
+            if (!Array.isArray(list) || !days[0].isConnected) {
+                return;
+            }
+
+            days.forEach((day, index) => {
+                const mark = list[index];
+                if (!mark) {
+                    return;
+                }
+
+                if (mark.label) {
+                    day.title = mark.label;
+                }
+
+                const classes = day.classList;
+                if (classes.contains('mussel-sheet-other')) {
+                    return;
+                }
+
+                classes.toggle('mussel-sheet-off', Boolean(mark.off));
+                if (mark.color && !classes.contains('mussel-sheet-today') && !classes.contains('mussel-sheet-selected')) {
+                    day.style.color = mark.color;
+                }
+            });
+        });
     }
 
     pickItem(index) {
@@ -3972,6 +4128,7 @@ class SheetController {
         this.popupItems = [];
         this.popupIndex = -1;
         this.calendarNav = false;
+        this.dayMarks.clear();
         hideFloating(this.popup);
         this.popup.replaceChildren();
         this.syncNote();
@@ -4611,6 +4768,7 @@ class SheetController {
         const range = this.selectionRange();
         const row = this.row;
         const col = this.col;
+        this.clearCopy();
         this.setState(COMMITTING);
         this.updateSink();
         let result = null;
@@ -4878,6 +5036,7 @@ class SheetController {
             if (this.state === READY) {
                 const source = this.fillSource();
                 const active = { r: this.row, c: this.col };
+                this.clearCopy();
                 this.runAndSelect(() => this.dotnet.invokeMethodAsync('AutoFillDownAsync', source.top, source.left, source.bottom, source.right, this.generation), active);
             }
             return;
@@ -4949,6 +5108,9 @@ class SheetController {
         if ((state === COMMITTING) && (this.state !== COMMITTING)) {
             this.waitShifts = [];
         }
+        if ((state === INPUT) || (state === EDIT) || (state === CUSTOM)) {
+            this.clearCopy();
+        }
         this.state = state;
         this.layer.dataset.mode = state;
         this.syncNote();
@@ -5008,6 +5170,9 @@ class SheetController {
     }
 
     sendChange(method, ...args) {
+        if (method !== 'PasteAsync') {
+            this.clearCopy();
+        }
         this.changing++;
         this.answered(this.dotnet.invokeMethodAsync(method, ...args)).catch(() => { }).finally(() => {
             this.changing--;

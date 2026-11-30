@@ -19,6 +19,16 @@ public sealed partial class JapaneseFormPage
 
     private static readonly string[] ReportFiles = ["InvoiceData.cs", "InvoiceReportBuilder.cs"];
 
+    private static readonly SheetDayMark DayOff = new() { Off = true };
+
+    private static readonly Dictionary<DateOnly, SheetDayMark> Holidays = new()
+    {
+        [new DateOnly(2026, 11, 3)] = new() { Label = "文化の日", Off = true, Color = "#d93025" },
+        [new DateOnly(2026, 11, 23)] = new() { Label = "勤労感謝の日", Off = true, Color = "#d93025" },
+        [new DateOnly(2027, 1, 1)] = new() { Label = "元日", Off = true, Color = "#d93025" },
+        [new DateOnly(2027, 1, 11)] = new() { Label = "成人の日", Off = true, Color = "#d93025" }
+    };
+
 #if EXAMPLE_STANDALONE
     private static readonly string[] FontFiles = ["NotoSansJP-Regular.otf", "NotoSansJP-Bold.otf"];
 #endif
@@ -34,6 +44,9 @@ public sealed partial class JapaneseFormPage
     [Inject]
     private HttpClient Http { get; set; } = default!;
 #endif
+
+    private static SheetDayMark? MarkOf(DateOnly day) =>
+        Holidays.TryGetValue(day, out var holiday) ? holiday : day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? DayOff : null;
 
     private static Sheet CreateSheet()
     {

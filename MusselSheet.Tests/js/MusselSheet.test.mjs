@@ -17,6 +17,7 @@ import {
     matchDate,
     parseNumber,
     formatDate,
+    formatTime,
     addDays,
     addMonths,
     monthGrid,
@@ -680,6 +681,13 @@ test('numbers follow the sheet culture for the decimal and group separators, and
     assert.equal(formatDate({ y: 2025, m: 11, d: 5 }, US), '11/5/2025');
     assert.equal(formatDate({ y: 2025, m: 11, d: 5 }, DE), '05.11.2025');
     assert.equal(formatDate({ y: 2025, m: 11, d: 5 }), '2025/11/05');
+});
+
+test('the current time is written as two-digit hours and minutes with the time separator of the sheet culture', () => {
+    assert.equal(formatTime({ h: 9, m: 5 }), '09:05');
+    assert.equal(formatTime({ h: 23, m: 59 }, US), '23:59');
+    assert.equal(formatTime({ h: 9, m: 5 }, compileReading({ time: '.' })), '09.05');
+    assert.equal(formatTime({ h: 0, m: 0 }, compileReading({ time: '' })), '00:00');
 });
 
 test('keys are written in the order Ctrl, Alt, Shift, with the key in upper case and a space as SPACE', () => {
