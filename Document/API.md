@@ -195,8 +195,6 @@ English and Japanese are built in. `JapaneseLanguage`, `JapaneseTexts` and `Japa
 
 `SheetCommands`: `Edit`, `ClearContents`, `Undo`, `Redo`, `SelectAll`, `FillDown`, `FillRight`, `Today`, `FillSelection`, `Menu`, `OpenList`, `MoveNext`, `MovePrevious`, `TabNext`, `TabPrevious`, `Cancel` and `NewLine`.  
 
-`SheetTextReader` reads text outside a sheet as the cells do: `new SheetTextReader(culture, options)`, or without `options` for the built-in languages. `Normalize` returns text after the width step that a number cell takes (From text to value in the [specification](SPEC.md)). `TryReadDate` reads a date as a date cell does and tells whether the text left out the year, which then comes from `today`. `FormatEditDate` returns the edit text of a date, which `TryReadDate` reads back.
-
 ## 🎨 Theme
 
 Link `_content/MusselSheet/MusselSheet.css` in the page head; the sheet needs it. Colors come from CSS variables, which an app changes from any selector and in any file order. `mussel-dark` on a container or on the view itself switches to the dark values and to dark scrollbars (`color-scheme: dark`), the same class as the other Mussel libraries. A value an app sets on the element with `mussel-dark`, or on an element inside it, is used in both themes, so include `.mussel-dark` in the selector to change a dark value. A shared color set above that element, such as on `:root`, gives way to the dark values. `FillColor` and `FontColor` of a cell are drawn as given in both themes, so for colors that follow the theme, give the cell a `CssClass` and set its colors in CSS.  

@@ -178,7 +178,7 @@ internal static partial class CellInput
             case CellKind.Number:
                 error = context.Texts.Number;
                 return false;
-            case CellKind.Date when TryParseDate(text, context.Today, context.Reading, out var date, out omitsYear):
+            case CellKind.Date when TryParseDate(text, context, out var date, out omitsYear):
                 value = date;
                 return true;
             case CellKind.Date:
@@ -417,8 +417,9 @@ internal static partial class CellInput
     private static bool IsBlankSeparator(string separator) => (separator.Length > 0) && Char.IsWhiteSpace(separator[0]);
 
     // Same as matchDate in MusselSheet.js: the language's forms first, then / - . in culture order or year first
-    internal static bool TryParseDate(string text, DateOnly today, ReadingRules reading, out DateOnly date, out bool omitsYear)
+    private static bool TryParseDate(string text, InputContext context, out DateOnly date, out bool omitsYear)
     {
+        var (today, reading) = (context.Today, context.Reading);
         if (reading.Dates.TryRead(text, today, out date, out omitsYear) is { } read)
         {
             return read;

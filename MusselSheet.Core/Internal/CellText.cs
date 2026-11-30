@@ -173,9 +173,6 @@ internal static class CellText
     public static string FormatDate(DateOnly date, string format, CultureInfo culture, DateRules dates, string? beforeEras = null) =>
         DateRules.IsEraFormat(format) ? dates.Format(date, format, culture, beforeEras) : Format(date, format, culture);
 
-    public static string FormatEditDate(DateOnly date, CultureInfo culture, ReadingRules reading) =>
-        FormatDate(date, reading.EditDateFormat, culture, reading.Dates, EditFormatBeforeEras);
-
     private static string FormatDate(object value, string format, CultureInfo culture, DateRules dates, string? beforeEras = null) => value switch
     {
         DateOnly date => FormatDate(date, format, culture, dates, beforeEras),
