@@ -2,6 +2,10 @@ namespace Example.Client.Components.Pages;
 
 public sealed partial class FillHandlePage
 {
+    private const int DayColumn = 6;
+
+    private static readonly string[] Days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
     private readonly SheetEventLog log = new();
 
     private readonly Sheet sheet = CreateSheet();
@@ -11,8 +15,8 @@ public sealed partial class FillHandlePage
     private static Sheet CreateSheet()
     {
         const int rows = 12;
-        string[] headers = ["No", "Date", "Round", "Part No.", "Quantity", "Owner"];
-        int[] widths = [60, 120, 90, 100, 90, 100];
+        string[] headers = ["No", "Date", "Round", "Part No.", "Quantity", "Owner", "Day"];
+        int[] widths = [60, 120, 90, 100, 90, 100, 70];
 
         var sheet = new Sheet(rows, headers.Length);
         using (sheet.BeginUpdate())
@@ -39,7 +43,7 @@ public sealed partial class FillHandlePage
             sheet.SetValues(0, 0, [headers]);
             sheet.SetValues(1, 0,
             [
-                [1m, new DateOnly(2026, 11, 3), "Round 1", "A-001", 10m, "Smith"],
+                [1m, new DateOnly(2026, 11, 3), "Round 1", "A-001", 10m, "Smith", "Tue"],
                 [2m, null, null, null, 20m]
             ]);
 
@@ -51,5 +55,18 @@ public sealed partial class FillHandlePage
         }
 
         return sheet;
+    }
+
+    private static void OnFilling(SheetFillingEventArgs e)
+    {
+        var day = Array.IndexOf(Days, e.Sheet.GetValue(e.Source.Bottom, DayColumn) as string);
+        if (e.Toggled || (e.Source.Left != DayColumn) || (e.Target.Right != DayColumn) || (e.Target.Top <= e.Source.Bottom) || (day < 0))
+        {
+            return;
+        }
+
+        e.Values = [.. Enumerable.Range(1, e.Target.Bottom - e.Target.Top + 1).Select(i => Row(Days[(day + i) % Days.Length]))];
+
+        static IReadOnlyList<object?> Row(object? value) => [value];
     }
 }

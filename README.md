@@ -66,10 +66,10 @@ The `Example` project shows the main features on Server and WebAssembly, a page 
 
 | Category | Detail |
 |---|---|
-| **Cells** | Text, number, date, time, checkbox, list, mask, auto complete, label and custom editors |
+| **Cells** | Text, number, date, time, checkbox, list, mask, auto complete (from a function, items or the other values of its column), label and custom editors |
 | **Input rules** | Required, minimum and maximum, length in characters and bytes, pattern, allowed characters and C# validators |
 | **Entry** | Typing starts at once, from the first character of an IME; configurable Enter and Tab, move groups and adding a row on the last Enter |
-| **Ranges** | Selection, whole rows and columns with Shift+Space and Ctrl+Space, copy and paste with Excel, fill handle with series, Ctrl+Enter, Ctrl+D and Ctrl+R |
+| **Ranges** | Selection, whole rows and columns with Shift+Space and Ctrl+Space, copy and paste with Excel, rows added for a paste past the end when the app allows, fill handle with series or values from the app, Ctrl+Enter, Ctrl+D and Ctrl+R |
 | **Structure** | Merged cells, frozen rows and columns, inserting and deleting rows and columns, undo and redo |
 | **Data** | Binding to objects, computed cells, C# callbacks for correcting, formatting and styling, and saving the design as JSON |
 | **Scale** | With a fixed `Width` and `Height`, only visible rows and columns are drawn; tested with 10,000 rows x 50 columns |

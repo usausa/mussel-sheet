@@ -3847,13 +3847,14 @@ class SheetController {
             return;
         }
 
+        const all = this.state === READY;
         const open = () => {
             if (rule.kind === 'list') {
                 this.openList(true);
             } else if (rule.kind === 'date') {
                 this.openCalendar(true);
             } else {
-                this.updateSuggestions(true);
+                this.updateSuggestions(true, all);
             }
         };
 
@@ -3890,12 +3891,13 @@ class SheetController {
         this.suggestTimer = setTimeout(() => this.updateSuggestions(false), SUGGEST_DELAY_MS);
     }
 
-    async updateSuggestions(force) {
+    async updateSuggestions(force, all = false) {
         clearTimeout(this.suggestTimer);
         const row = this.row;
         const col = this.col;
         const rule = this.map.rule(row, col);
         const text = this.sink.value;
+        const query = all ? '' : text;
         if (!this.isEditing() || rule.kind !== 'autocomplete') {
             return;
         }
@@ -3905,7 +3907,7 @@ class SheetController {
             return;
         }
 
-        if (rule.suggest && (text.length > INLINE_TEXT_LIMIT)) {
+        if (rule.suggest && (query.length > INLINE_TEXT_LIMIT)) {
             this.closePopup();
             return;
         }
@@ -3915,7 +3917,7 @@ class SheetController {
             const seq = ++this.suggestSeq;
             let result = null;
             try {
-                result = await this.dotnet.invokeMethodAsync('GetSuggestionsAsync', row, col, text);
+                result = await this.dotnet.invokeMethodAsync('GetSuggestionsAsync', row, col, query);
             } catch {
                 result = null;
             }
@@ -3925,7 +3927,7 @@ class SheetController {
             }
             items = (result ?? []).map(x => ({ value: x, text: x }));
         } else {
-            items = filterItems(rule.items ?? [], text);
+            items = filterItems(rule.items ?? [], query);
         }
 
         if (!items.length) {

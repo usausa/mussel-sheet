@@ -123,7 +123,7 @@ public sealed partial class MusselSheetView
         }
 
         var (sourceRows, sourceColumns, targetRows, targetColumns) = (RowsOf(source), ColumnsOf(source), RowsOf(target), ColumnsOf(target));
-        var filling = new SheetFillingEventArgs(Sheet, source, target);
+        var filling = new SheetFillingEventArgs(Sheet, source, target, toggle);
         await HandleAsync(Filling, filling).ConfigureAwait(true);
         var kept = Relocate(sourceRows, sourceColumns);
         if (filling.Cancel || (kept is not { } movedSource) || (Relocate(targetRows, targetColumns) is not { } movedTarget))
@@ -138,7 +138,7 @@ public sealed partial class MusselSheetView
         whole = new CellRange(Math.Min(source.Top, target.Top), Math.Min(source.Left, target.Left), Math.Max(source.Bottom, target.Bottom), Math.Max(source.Right, target.Right));
         var count = vertical ? source.Bottom - source.Top + 1 : source.Right - source.Left + 1;
         var lines = new Dictionary<int, Func<int, object?>?>();
-        var (marked, rejected) = await InputCellsAsync(target, TextAt, CellChangeReason.Fill, whole).ConfigureAwait(true);
+        var (marked, rejected) = await InputCellsAsync(target, filling.Values is { } given ? (r, c) => GivenText(given, target, r, c) : TextAt, CellChangeReason.Fill, whole).ConfigureAwait(true);
         await SyncMapAsync().ConfigureAwait(true);
         return new PasteResult(whole.Top, whole.Left, whole.Bottom, whole.Right, PasteMessage(marked, rejected, 0, 0));
 
@@ -166,6 +166,12 @@ public sealed partial class MusselSheetView
 
             return series(position) is { } value ? CellText.Edit(value, Sheet.GetSettings(row, column), Sheet.Culture, Reading) : null;
         }
+    }
+
+    private string? GivenText(IReadOnlyList<IReadOnlyList<object?>> values, CellRange target, int row, int column)
+    {
+        var (r, c) = (row - target.Top, column - target.Left);
+        return (r < values.Count) && (c < values[r].Count) && (values[r][c] is { } value) ? CellText.Edit(value, Sheet.GetSettings(row, column), Sheet.Culture, Reading) : null;
     }
 
     private static CellRange? FillTarget(CellRange source, CellRange whole, out bool vertical)

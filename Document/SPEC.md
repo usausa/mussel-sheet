@@ -287,8 +287,8 @@ Paste reads only `text/plain`. One trailing line break is dropped. Tabs separate
 
 Range paste, in the last two rows:
 
-- `Pasting` comes first, with `Range` and `Values`, and `Cancel` stops it.
-- Anything outside the sheet is cut, and a message gives the counts. No rows or columns are added.
+- `Pasting` comes first, with `Range` and `Values`, and `Cancel` stops it. `Range` is the part inside the sheet, and `OverflowRows` counts the rows past the last row.
+- Anything outside the sheet is cut, and a message gives the counts. No columns are added, and no rows unless the app sets `AddRows` in `Pasting`: then the rows past the last row are added below it first, as Enter adds a row. `RowsInserting` comes before, and when it is canceled, or the range no longer reaches the last row, the paste is cut. The added rows take the settings and the height of the row above. Undo takes back the values first, then the rows.
 - Cells beyond a short row stay unchanged. Input-disabled and covered cells are skipped. Settings never change.
 - The pasted range ends up selected, with the active cell at its top left. It is one undo step.
 
@@ -301,7 +301,7 @@ The handle sits at the bottom right of the selection, in ready.
 - A drag fills in one direction: the one with more overshoot, vertical on a tie. Dropping inside the source does nothing, and Esc cancels.
 - Holding Ctrl or Alt on release swaps copy and series.
 - A double-click fills down while the column to the left (or else to the right, if the left is empty) has data, and stops before a row where the target has a value.
-- `Filling` comes first, with `Source` and `Target`, and `Cancel` stops it.
+- `Filling` comes first, with `Source`, `Target` and `Toggled` (Ctrl or Alt swapped copy and series), and `Cancel` stops it. When the app sets `Values`, rows of values for `Target` from its top left, they are entered instead of the series below: each value becomes its edit text, as a series value does, and a cell whose value is null or missing stays unchanged. The names of days and months are the app's to add this way.
 - Each target cell runs its own steps, and input-disabled and covered cells are skipped. Source and target end up selected, and the active cell stays. A fill is one undo step.
 
 Each column, or row for a horizontal fill, is its own series:
@@ -360,7 +360,7 @@ Popups appear below the cell, or above when there is no room. Focus stays in the
 | Esc | Closes. A second Esc cancels | Closes. A second Esc cancels |
 
 - **List.** Alt+Down and ▼ show all items, with the current one highlighted. Typing filters on value or display text in any case and width, prefix matches first, and highlights the first. With no match the popup closes.
-- **Auto complete.** For non-empty text, suggestions appear 250 ms after typing stops or a composition ends. Alt+Down shows them at once, also for empty text. A newer request cancels the older one. Without `SuggestionProvider`, `Items` is filtered like a list. Nothing is highlighted at first, so Enter commits the typed text.
+- **Auto complete.** For non-empty text, suggestions appear 250 ms after typing stops or a composition ends. Alt+Down shows them at once, also for empty text. Opened from a selected cell, Alt+Down and ▼ ask with an empty text, so every candidate shows whatever the cell holds, as with a list; in an edit they ask with the typed text. A newer request cancels the older one. Without `SuggestionProvider`, `Items` is filtered like a list. Nothing is highlighted at first, so Enter commits the typed text.
 - **Calendar.** Days outside `Minimum` and `Maximum` cannot be picked. The highlight starts on the cell's date or today, or else the nearest allowed day. Buttons change the month or pick today.
 - **Marks of days.** With `DayMark`, the calendar asks C# for the marks of the 42 days of each month it shows: `Label` is the tooltip of the day, `Color` the color of its date, and `Off` fills it with `--mussel-sheet-off-bg`. Today, the picked day and days outside the month keep the color of their date, and days outside the month get only `Label`. A color is used with the limits of cell colors.
 - **Calendar in edit.** F2 and double-click show a calendar that only follows the typed date: keys edit the text and Esc cancels. Alt+Down makes it the keyboard calendar. Clicks work in both.

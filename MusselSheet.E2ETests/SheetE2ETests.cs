@@ -1117,6 +1117,23 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     }
 
     [Fact]
+    public async Task TheAppGoesOnWithTheDaysOfAFill()
+    {
+        var sample = await OpenAsync("fill-handle", "server");
+        var handle = sample.Page.Locator(".mussel-sheet-fill");
+
+        await sample.Cell(1, 6).ClickAsync();
+        await handle.HoverAsync();
+        await sample.Page.Mouse.DownAsync();
+        await sample.Cell(4, 6).HoverAsync();
+        await sample.Page.Mouse.UpAsync();
+
+        await Expect(sample.Cell(2, 6)).ToHaveTextAsync("Wed");
+        await Expect(sample.Cell(3, 6)).ToHaveTextAsync("Thu");
+        await Expect(sample.Cell(4, 6)).ToHaveTextAsync("Fri");
+    }
+
+    [Fact]
     public async Task AFillReleasedWhileAnUndoWaitsIsDropped()
     {
         var sample = await OpenAsync("fill-handle", "server");
@@ -2048,6 +2065,118 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.InsertTextAsync("\u0085");
 
         await Expect(items).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheColumnSuggestsItsOtherValuesAndAltDownFromTheCellListsThemAll(string mode)
+    {
+        var sample = await OpenAsync("input-assist", mode);
+        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var cell = sample.Cell(6, 1);
+        var longText = new string('x', 5000);
+
+        foreach (var (row, description) in new[] { (4, "Train fare"), (5, "Taxi") })
+        {
+            await sample.Cell(row, 1).ClickAsync();
+            await sample.Keyboard.TypeAsync(description);
+            await sample.Keyboard.PressAsync("Enter");
+            await Expect(sample.Cell(row, 1)).ToHaveTextAsync(description);
+        }
+
+        await cell.ClickAsync();
+        await sample.DispatchClipboardAsync("paste", longText);
+        await Expect(cell).ToHaveTextAsync(longText);
+        await sample.Keyboard.TypeAsync("t");
+        await Expect(items).ToHaveTextAsync(["Taxi", "Train fare"]);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(cell).ToHaveTextAsync(longText);
+
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveTextAsync(["Taxi", "Train fare"]);
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveCountAsync(0);
+        await sample.Keyboard.PressAsync("Shift+Home");
+        await sample.Keyboard.TypeAsync("ta");
+        await Expect(items).ToHaveTextAsync(["Taxi"]);
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveCountAsync(0);
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveTextAsync(["Taxi"]);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(cell).ToHaveTextAsync(longText);
+    }
+
+    [Fact]
+    public async Task AltDownFromTheCellListsEveryItemOfAnAutoComplete()
+    {
+        // No sample gives an auto complete Items, so the rules C# sends are changed in the browser
+        var sample = opened = await app.OpenBlankAsync();
+        await sample.Page.AddInitScriptAsync(
+            """
+            (() => {
+                const parse = JSON.parse;
+                const visit = (value, depth) => {
+                    if (depth > 6) {
+                        return;
+                    }
+                    if (Array.isArray(value)) {
+                        value.forEach(x => visit(x, depth + 1));
+                    } else if (value && (Object.getPrototypeOf(value) === Object.prototype)) {
+                        if ((value.kind === 'autocomplete') && value.suggest) {
+                            value.suggest = false;
+                            value.items = ['Acme Corporation', 'Birch Printing', 'Cedar Construction'].map(x => ({ value: x, text: x }));
+                        }
+                        Object.values(value).forEach(x => visit(x, depth + 1));
+                    }
+                };
+                JSON.parse = function (text, reviver) {
+                    const value = parse.call(this, text, reviver);
+                    visit(value, 0);
+                    return value;
+                };
+            })();
+            """);
+        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? "server"}?redirect=%2Fcell-kinds");
+        await sample.WaitForSheetAsync();
+        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var cell = sample.Cell(15, 1);
+
+        await cell.ClickAsync();
+        await sample.Keyboard.TypeAsync("Birch Printing");
+        await Expect(items).ToHaveTextAsync(["Birch Printing"]);
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(cell).ToHaveTextAsync("Birch Printing");
+
+        await cell.ClickAsync();
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveTextAsync(["Acme Corporation", "Birch Printing", "Cedar Construction"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task APastePastTheLastRowAddsRowsThatUndoTakesBackAfterTheValues(string mode)
+    {
+        var sample = await OpenAsync("input-columns", mode);
+
+        await sample.Cell(0, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Control+ArrowDown");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B200");
+        await sample.DispatchClipboardAsync("paste", "1\t100\r\n2\t200\r\n3\t300");
+
+        await Expect(sample.Cell(201, 3)).ToHaveTextAsync("900");
+        await Expect(sample.Cell(199, 1)).ToHaveTextAsync("1");
+        await Expect(sample.Cell(200, 2)).ToHaveTextAsync("200");
+        await Expect(sample.Log.Filter(new() { HasText = "Add 2 row(s) for the paste" })).ToHaveCountAsync(1);
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.Cell(201, 1)).ToHaveTextAsync(String.Empty);
+        await Expect(sample.Cell(199, 1)).ToHaveTextAsync("4");
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.Cell(201, 1)).ToHaveCountAsync(0);
+        await Expect(sample.Cell(199, 2)).ToHaveTextAsync("500");
     }
 
     [Fact]

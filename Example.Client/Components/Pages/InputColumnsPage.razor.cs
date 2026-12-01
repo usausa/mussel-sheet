@@ -53,6 +53,15 @@ public sealed partial class InputColumnsPage
         return sheet;
     }
 
+    private void OnPasting(SheetPastingEventArgs e)
+    {
+        e.AddRows = true;
+        if (e.OverflowRows > 0)
+        {
+            log.Add($"Add {e.OverflowRows} row(s) for the paste");
+        }
+    }
+
     private void OnCellCommitted(CellCommittedEventArgs e)
     {
         log.OnCellCommitted(e);

@@ -118,7 +118,7 @@ public sealed partial class MusselSheetView
 
         var (pasteRows, pasteColumns) = (RowsOf(range), ColumnsOf(range));
         var (selectedRows, selectedColumns) = (RowsOf(selection), ColumnsOf(selection));
-        var pasting = new SheetPastingEventArgs(Sheet, range, values);
+        var pasting = new SheetPastingEventArgs(Sheet, range, values, cutRows);
         await HandleAsync(Pasting, pasting).ConfigureAwait(true);
         if (pasting.Cancel || (Relocate(pasteRows, pasteColumns) is not { } moved))
         {
@@ -128,6 +128,15 @@ public sealed partial class MusselSheetView
         }
 
         range = moved;
+        if (pasting.AddRows && (cutRows > 0) && (range.Bottom == Sheet.RowCount - 1))
+        {
+            var (rows, columns) = (RowsOf(range), ColumnsOf(range));
+            var after = new CellRange(range.Top, range.Left, range.Bottom + cutRows, range.Right);
+            if ((await AddPastedRowsAsync(selection, after, cutRows).ConfigureAwait(true) is { } added) && (Relocate([.. rows, .. added], columns) is { } grown))
+            {
+                (range, cutRows) = (grown, 0);
+            }
+        }
 
         // Cells beyond the end of a short row are left unchanged
         var (marked, rejected) = await InputCellsAsync(
@@ -141,6 +150,26 @@ public sealed partial class MusselSheetView
             CellChangeReason.Paste).ConfigureAwait(true);
         await SyncMapAsync().ConfigureAwait(true);
         return new PasteResult(range.Top, range.Left, range.Bottom, range.Right, PasteMessage(marked, rejected, cutRows, cutColumns));
+    }
+
+    private async Task<IReadOnlyList<SheetRow>?> AddPastedRowsAsync(CellRange before, CellRange after, int count)
+    {
+        var anchor = Sheet.Rows[Sheet.RowCount - 1];
+        var inserting = new SheetRowsInsertingEventArgs(Sheet, Sheet.RowCount, count);
+        await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
+        if (inserting.Cancel || !Sheet.Contains(anchor) || (anchor.Index != Sheet.RowCount - 1))
+        {
+            return null;
+        }
+
+        var entry = new RowsEdited(true, anchor, Sheet.CreateRows(count, anchor.Height), anchor.Index + 1, false, before, after);
+        if (PutBack(entry, after) is null)
+        {
+            return null;
+        }
+
+        history.Record(entry);
+        return entry.Rows;
     }
 
     // Each cell is an optimistic commit: invalid input gets an error mark, or is rejected in Revert mode

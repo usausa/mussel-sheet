@@ -65,6 +65,12 @@ public sealed partial class InputAssistPage
             sheet.Range("F3").Configure(static c => c.Kind = CellKind.Date);
 
             sheet.Range("A5:A7").Configure(static c => c.Kind = CellKind.Date);
+            sheet.Range("B5:B7").Configure(static c =>
+            {
+                c.Kind = CellKind.AutoComplete;
+                c.SuggestionProvider = SheetSuggestions.Column;
+                c.InputMessage = "Suggests the other descriptions; Alt+Down lists them";
+            });
             sheet.Range("C5:C7").Configure(static c =>
             {
                 c.Kind = CellKind.Number;

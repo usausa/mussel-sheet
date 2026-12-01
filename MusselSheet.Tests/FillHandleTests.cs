@@ -171,6 +171,54 @@ public sealed class FillHandleTests : BunitContext
     }
 
     [Fact]
+    public async Task TheAppCanGiveTheValuesOfAFill()
+    {
+        var sheet = new Sheet(5, 3);
+        sheet.Range("B:B").Configure(c =>
+        {
+            c.Kind = CellKind.Number;
+            c.Maximum = 10;
+        });
+        sheet.Range("C:C").Configure(c => c.Kind = CellKind.Date);
+        sheet.SetValues(0, 1, [[1m, new DateOnly(2026, 11, 3)], [null], [null], [7m]]);
+        var filling = new List<SheetFillingEventArgs>();
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Filling, e =>
+        {
+            filling.Add(e);
+            e.Values = [[5m, new DateOnly(2027, 1, 1)], [20m], [null, new DateOnly(2027, 1, 3)]];
+        }));
+
+        var result = await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 1, 0, 2, 0, 1, 4, 2, true));
+
+        var e = Assert.Single(filling);
+        Assert.Equal((new CellRange(0, 1, 0, 2), new CellRange(1, 1, 4, 2), true), (e.Source, e.Target, e.Toggled));
+        Assert.Equal((5m, new DateOnly(2027, 1, 1)), (sheet.GetValue(1, 1), sheet.GetValue(1, 2)));
+        Assert.Equal((20m, null), (sheet.GetValue(2, 1), sheet.GetValue(2, 2)));
+        Assert.NotNull(sheet.GetError(2, 1));
+        Assert.Equal((7m, new DateOnly(2027, 1, 3)), (sheet.GetValue(3, 1), sheet.GetValue(3, 2)));
+        Assert.Equal((null, null), (sheet.GetValue(4, 1), sheet.GetValue(4, 2)));
+        Assert.Equal("1 セルは規則に合わないため、エラーの印を付けました", result.Message);
+
+        await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(false));
+        Assert.Equal((null, null, 7m, null), (sheet.GetValue(1, 1), sheet.GetValue(2, 1), sheet.GetValue(3, 1), sheet.GetValue(3, 2)));
+    }
+
+    [Fact]
+    public async Task WithoutValuesTheFillMakesItsSeries()
+    {
+        var sheet = new Sheet(4, 1);
+        sheet.Range("A:A").Configure(c => c.Kind = CellKind.Number);
+        sheet.SetValues(0, 0, [[1m], [2m]]);
+        var toggled = new List<bool>();
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Filling, e => toggled.Add(e.Toggled)));
+
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 0, 1, 0, 0, 0, 3, 0, false));
+
+        Assert.Equal([false], toggled);
+        Assert.Equal((3m, 4m), (sheet.GetValue(2, 0), sheet.GetValue(3, 0)));
+    }
+
+    [Fact]
     public async Task DoubleClickFillsDownAsFarAsTheNeighborColumn()
     {
         var sheet = new Sheet(9, 3);

@@ -38,7 +38,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `CellCommitting` | `CellCommittingEventArgs` | Before a value is stored; can change `Value` and `Error`, or `Cancel` |
 | `CellCommitted` | `CellCommittedEventArgs` | After a value is stored, with `OldValue` and `Reason` |
 | `RowsInserting`, `RowsDeleting`, `ColumnsInserting`, `ColumnsDeleting` | `Sheet…EventArgs` | Before the user changes the structure; `Cancel` stops it |
-| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it |
+| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it. `OverflowRows` of a paste counts the rows past the last row, and `AddRows` adds them below it first. `Toggled` of a fill tells that Ctrl or Alt swapped copy and series, and `Values` gives the values of `Target` instead of the series |
 | `ActiveCellChanged`, `SelectionChanged` | `CellAddress`, `CellRange` | The active cell and the selection |
 | `MenuItemClicked` | `SheetMenuItemClickedEventArgs` | An item registered in `MusselSheetOptions.Menu` |
 
@@ -132,6 +132,8 @@ Everything is optional, and later settings win item by item. `Sheet.GetSettings`
 | `Formatter` | `CellFormatContext`: `Sheet`, `Address`, `Value`, `Text` | The shown text, or `null` |
 | `StyleProvider` | `CellFormatContext` | A `CellStyle` to add, or `null` |
 | `SuggestionProvider` | `CellSuggestionContext`: `Sheet`, `Address`, `Text`, `CancellationToken` | The candidates |
+
+`SheetSuggestions.Column` is a `SuggestionProvider` that suggests the other values of the column: the values of the cells in the same column that use the same function, each once in any case and width, those that start with the text before those that contain it, each group in the order of the sheet's culture. Matching is the same as for `Items`. Save it in a design by adding it to `SheetFunctions` with a name.  
 
 ## 🖌️ CellStyle
 

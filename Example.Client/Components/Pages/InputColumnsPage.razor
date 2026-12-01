@@ -1,7 +1,7 @@
 @page "/input-columns"
 
 <SampleFrame Title="Input Columns" Page="typeof(InputColumnsPage)" Log="log">
-    <Description>Enter moves through the input columns, then to the next row.</Description>
+    <Description>Enter moves through the input columns, then to the next row, and a paste past the last row adds rows.</Description>
     <ChildContent>
         <MusselSheetView Sheet="sheet"
                          Height="400px"
@@ -10,6 +10,7 @@
                          AllowInsertRows="true"
                          AllowDeleteRows="true"
                          CellCommitted="log.Callback<CellCommittedEventArgs>(OnCellCommitted)"
+                         Pasting="OnPasting"
                          ActiveCellChanged="log.ActiveCellChanged"
                          SelectionChanged="log.SelectionChanged"
                          MenuItemClicked="log.MenuItemClicked" />

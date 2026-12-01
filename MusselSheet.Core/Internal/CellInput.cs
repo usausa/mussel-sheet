@@ -691,6 +691,35 @@ internal static partial class CellInput
         return (ActiveMask(settings) is { } mask) && (FormatMask(text, mask) is null) ? InputContext.Fill(texts.Mask, MaskDisplay(mask)) : null;
     }
 
+    public static string MatchKey(string text) => LowerText(ToHalfwidth(text.Trim(TrimCharacters)));
+
+    private static string LowerText(string text)
+    {
+        var changed = false;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.ToLowerInvariant(rune) != rune)
+            {
+                changed = true;
+                break;
+            }
+        }
+
+        if (!changed)
+        {
+            return text;
+        }
+
+        var buffer = new TextBuffer(stackalloc char[TextBuffer.StackLength], text.Length);
+        Span<char> letter = stackalloc char[2];
+        foreach (var rune in text.EnumerateRunes())
+        {
+            buffer.Append(letter[..Rune.ToLowerInvariant(rune).EncodeToUtf16(letter)]);
+        }
+
+        return buffer.ToStringAndClear();
+    }
+
     private static string NormalizeWidth(string text, ReadingRules reading)
     {
         var width = ToHalfwidth(text);

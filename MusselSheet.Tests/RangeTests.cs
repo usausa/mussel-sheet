@@ -182,6 +182,56 @@ public sealed class RangeTests : BunitContext
     }
 
     [Fact]
+    public async Task APasteAddsTheRowsPastTheEndWhenTheAppAllows()
+    {
+        var sheet = new Sheet(2, 2);
+        sheet.Range("A1:B2").Configure(static c => c.Kind = CellKind.Number);
+        var pasting = new List<SheetPastingEventArgs>();
+        var inserting = new List<SheetRowsInsertingEventArgs>();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.RowsInserting, inserting.Add)
+            .Add(x => x.Pasting, x =>
+            {
+                pasting.Add(x);
+                x.AddRows = true;
+            }));
+
+        var result = await Paste(cut, CellRange.Cell(1, 0), "1\t2\r\n3\t4\r\n5\t6\r\n");
+
+        var e = Assert.Single(pasting);
+        Assert.Equal((new CellRange(1, 0, 1, 1), 2), (e.Range, e.OverflowRows));
+        var added = Assert.Single(inserting);
+        Assert.Equal((2, 2), (added.Index, added.Count));
+        Assert.Equal(new PasteResult(1, 0, 3, 1, null), result);
+        object?[] pasted = [null, null, 1m, 2m, 3m, 4m, 5m, 6m];
+        Assert.Equal(pasted, Values(sheet));
+
+        int[] area = [1, 0, 3, 1];
+        int[] before = [1, 0, 1, 0];
+        Assert.Equal(area, await Undo(cut));
+        Assert.Equal(4, sheet.RowCount);
+        Assert.All(Values(sheet), Assert.Null);
+        Assert.Equal(before, await Undo(cut));
+        Assert.Equal(2, sheet.RowCount);
+        Assert.Equal(area, await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true)));
+        Assert.Equal(4, sheet.RowCount);
+    }
+
+    [Fact]
+    public async Task ThePasteIsCutWhenTheRowsCannotBeAddedBelowTheLastRow()
+    {
+        var canceled = await PasteWithRowsAsync(static _ => { }, static x => x.Cancel = true);
+        var addedOnPasting = await PasteWithRowsAsync(static x => x.Sheet.AddRows(1), static _ => { });
+        var addedOnInserting = await PasteWithRowsAsync(static _ => { }, static x => x.Sheet.AddRows(1));
+
+        const string message = "シートからはみ出した分(2 行)は貼り付けませんでした";
+        Assert.Equal((2, message), canceled);
+        Assert.Equal((3, message), addedOnPasting);
+        Assert.Equal((3, message), addedOnInserting);
+    }
+
+    [Fact]
     public async Task PasteRangeReadsTheStreamFromScript()
     {
         var sheet = NumberSheet(1, 2);
@@ -307,6 +357,22 @@ public sealed class RangeTests : BunitContext
         Assert.Equal(new CellRange(0, 0, 2, 1), cut.Instance.Selection);
         Assert.Equal(new CellRange(0, 0, 2, 1), Assert.Single(selected));
         Assert.Empty(moved);
+    }
+
+    private async Task<(int Rows, string? Message)> PasteWithRowsAsync(Action<SheetPastingEventArgs> pasting, Action<SheetRowsInsertingEventArgs> inserting)
+    {
+        var sheet = NumberSheet(2, 2);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.RowsInserting, inserting)
+            .Add(x => x.Pasting, x =>
+            {
+                x.AddRows = true;
+                pasting(x);
+            }));
+
+        var result = await Paste(cut, CellRange.Cell(1, 0), "1\r\n2\r\n3\r\n").ConfigureAwait(true);
+        return (sheet.RowCount, result.Message);
     }
 
     private static Sheet NumberSheet(int rows, int columns)
