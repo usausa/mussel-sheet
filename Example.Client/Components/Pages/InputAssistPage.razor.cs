@@ -57,7 +57,8 @@ public sealed partial class InputAssistPage
             {
                 c.Mask = "999999";
                 c.ImeMode = ImeMode.Off;
-                c.InputMessage = "6 digits";
+                c.AutoAdvanceEnabled = true;
+                c.InputMessage = "6 digits, then on to the next cell";
             });
 
             // Enter and Tab cycle inside the approval fields
@@ -71,6 +72,7 @@ public sealed partial class InputAssistPage
                 c.SuggestionProvider = SheetSuggestions.Column;
                 c.InputMessage = "Suggests the other descriptions; Alt+Down lists them";
             });
+            sheet.Range("D5:D7").Configure(static c => c.TabStop = false);
             sheet.Range("C5:C7").Configure(static c =>
             {
                 c.Kind = CellKind.Number;

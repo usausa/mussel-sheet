@@ -12,6 +12,7 @@ const DEFAULT_OPTIONS = {
     tabReturn: true,
     rowEnd: 'next',           // next | stop | leave
     skipReadOnly: 'enterTab', // none | enterTab | all
+    groupEnd: 'cycle',        // cycle | next
     lastRowEnter: 'stop',  // stop | add
     commitMode: 'optimistic', // optimistic | wait
     autosize: false,
@@ -21,6 +22,7 @@ const DEFAULT_OPTIONS = {
     allowInsertColumns: false,
     allowDeleteColumns: false,
     allowFill: true,
+    autoComplete: true,
     frozenRows: 0,
     frozenColumns: 0,
 };
@@ -468,6 +470,10 @@ function compareBound(kind, value, bound) {
 }
 
 function checkLength(rule, text, messages) {
+    if (rule.kind === 'number') {
+        return rule.maxLength != null && countDigits(text) > rule.maxLength ? fill(messages.maxDigits, String(rule.maxLength)) : null;
+    }
+
     if (HALFWIDTH_KINDS.has(rule.kind)) {
         return null;
     }
@@ -481,6 +487,34 @@ function checkLength(rule, text, messages) {
     }
 
     return null;
+}
+
+export function reachesLimit(rule, text) {
+    if (rule.kind === 'number') {
+        return rule.maxLength != null && countDigits(text) === rule.maxLength;
+    }
+
+    if (!STRING_KINDS.has(rule.kind)) {
+        return false;
+    }
+
+    const length = [...text].length;
+    const bytes = countBytes(text);
+    if ((rule.maxLength != null && length > rule.maxLength) || (rule.maxByteLength != null && bytes > rule.maxByteLength)) {
+        return false;
+    }
+
+    return length === rule.maxLength || bytes === rule.maxByteLength || (rule.mask != null && formatMask(text, rule.mask) !== null);
+}
+
+export function countDigits(text) {
+    let count = 0;
+    for (const ch of text) {
+        if (ch >= '0' && ch <= '9') {
+            count++;
+        }
+    }
+    return count;
 }
 
 function checkCharacters(rule, text, messages) {
@@ -603,6 +637,35 @@ export function filterItems(items, text) {
         }
     }
     return head.concat(rest);
+}
+
+export function autoCompletes(opts, rule) {
+    return Boolean(opts.autoComplete) && (rule.kind === 'autocomplete');
+}
+
+export function completionOf(items, typed) {
+    const key = lowerText(toHalfwidth(typed));
+    if (!key) {
+        return null;
+    }
+
+    for (let i = 0; i < items.length; i++) {
+        const head = headLength(items[i].text, key);
+        if (head >= 0) {
+            return { index: i, head };
+        }
+    }
+    return null;
+}
+
+function headLength(text, key) {
+    for (let n = 1; n <= text.length; n++) {
+        const head = lowerText(toHalfwidth(text.slice(0, n)));
+        if (head.length >= key.length) {
+            return head === key ? n : -1;
+        }
+    }
+    return -1;
 }
 
 // Same as C# CellInput.TryParseNumber; a plain space also counts where the group separator is a space
@@ -965,7 +1028,15 @@ export function rangeOf(a, b) {
     };
 }
 
-export function nextInRange(grid, range, row, col, order, back, skip) {
+function rangeCell(range, index, order) {
+    const height = range.bottom - range.top + 1;
+    const width = range.right - range.left + 1;
+    return order === 'row'
+        ? { r: range.top + Math.floor(index / width), c: range.left + index % width }
+        : { r: range.top + index % height, c: range.left + Math.floor(index / height) };
+}
+
+export function nextInRange(grid, range, row, col, order, back, skip, cycle = true) {
     const height = range.bottom - range.top + 1;
     const width = range.right - range.left + 1;
     const count = height * width;
@@ -973,10 +1044,13 @@ export function nextInRange(grid, range, row, col, order, back, skip) {
         ? (row - range.top) * width + (col - range.left)
         : (col - range.left) * height + (row - range.top);
     for (let step = 1; step < count; step++) {
-        index = (index + (back ? count - 1 : 1)) % count;
-        const r = range.top + (order === 'row' ? Math.floor(index / width) : index % height);
-        const c = range.left + (order === 'row' ? index % width : Math.floor(index / height));
-        if (grid.isCovered?.(r, c)) {
+        index += back ? -1 : 1;
+        if (!cycle && (index < 0 || index >= count)) {
+            return null;
+        }
+        index = (index + count) % count;
+        const { r, c } = rangeCell(range, index, order);
+        if (grid.isCovered?.(r, c) || grid.isPassed?.(r, c)) {
             continue;
         }
         if (!skip || !grid.isDisabled(r, c)) {
@@ -987,17 +1061,60 @@ export function nextInRange(grid, range, row, col, order, back, skip) {
     return null;
 }
 
-export function nextInGroup(grid, group, row, col, order, back, skip) {
+function groupCells(grid, group) {
+    return {
+        isCovered: (r, c) => grid.isCovered(r, c) || grid.groupAt(r, c) !== group,
+        isPassed: (r, c) => grid.isPassed?.(r, c),
+        isDisabled: (r, c) => grid.isDisabled(r, c),
+    };
+}
+
+export function nextInGroup(grid, group, row, col, order, back, skip, cycle = true) {
     const box = grid.groupBounds.get(group);
     if (!box) {
         return null;
     }
 
-    const cells = {
-        isCovered: (r, c) => grid.isCovered(r, c) || grid.groupAt(r, c) !== group,
-        isDisabled: (r, c) => grid.isDisabled(r, c),
-    };
-    return nextInRange(cells, box, row, col, order, back, skip);
+    return nextInRange(groupCells(grid, group), box, row, col, order, back, skip, cycle);
+}
+
+export function firstInGroup(grid, group, order, back, skip) {
+    const box = grid.groupBounds.get(group);
+    if (!box) {
+        return null;
+    }
+
+    const cells = groupCells(grid, group);
+    const count = (box.bottom - box.top + 1) * (box.right - box.left + 1);
+    for (let step = 0; step < count; step++) {
+        const { r, c } = rangeCell(box, back ? count - 1 - step : step, order);
+        if (cells.isCovered(r, c) || cells.isPassed(r, c)) {
+            continue;
+        }
+        if (!skip || !cells.isDisabled(r, c)) {
+            return { r, c };
+        }
+    }
+
+    return null;
+}
+
+export function nextAcrossGroups(grid, group, row, col, order, back, skip) {
+    const next = nextInGroup(grid, group, row, col, order, back, skip, false);
+    if (next) {
+        return next;
+    }
+
+    const groups = grid.groupOrder;
+    const step = back ? -1 : 1;
+    for (let i = groups.indexOf(group) + step; i >= 0 && i < groups.length; i += step) {
+        const first = firstInGroup(grid, groups[i], order, back, skip);
+        if (first) {
+            return first;
+        }
+    }
+
+    return null;
 }
 
 function groupBounds(rules, patterns, rowPatterns) {
@@ -1348,6 +1465,7 @@ export class SheetMap {
         }
 
         this.groupBounds = groupBounds(this.rules, this.patterns, this.rowPatterns);
+        this.groupOrder = [...this.groupBounds].sort(([, a], [, b]) => a.top - b.top || a.left - b.left).map(([name]) => name);
     }
 
     useLanguage(language) {
@@ -1370,6 +1488,10 @@ export class SheetMap {
 
     groupAt(r, c) {
         return this.rule(r, c).group ?? null;
+    }
+
+    isPassed(r, c) {
+        return this.rule(r, c).tabStop === false;
     }
 
     mergeAt(r, c) {
@@ -1565,6 +1687,10 @@ class SheetController {
         this.lostWhileWaiting = false;
         this.goneWhileWaiting = false;
         this.compositionEndAt = -Infinity;
+        this.inserting = false;
+        this.composing = false;
+        this.completion = null;
+        this.completable = false;
         this.disposed = false;
         this.activeTimer = 0;
         this.notified = null;
@@ -1975,15 +2101,42 @@ class SheetController {
 
             this.setState(INPUT);
             this.showEditor();
-            this.onEditorInput(e);
+            this.onEditorInput(e, this.isTyping(e));
+            this.advanceIfTyped(e);
             return;
         }
 
         this.fit();
-        this.onEditorInput(e);
+        this.onEditorInput(e, this.isTyping(e));
+        this.advanceIfTyped(e);
     }
 
-    onEditorInput(e) {
+    isTyping(e) {
+        return (e.inputType === 'insertText') && !e.isComposing && !this.inserting;
+    }
+
+    advanceIfTyped(e) {
+        if (this.isTyping(e)) {
+            this.advanceIfFull();
+        }
+    }
+
+    advanceIfFull() {
+        const rule = this.currentRule();
+        if (this.state !== INPUT || this.completion || !rule.autoAdvance || !reachesLimit(rule, prepareText(rule, this.sink.value, this.map.reading))) {
+            return;
+        }
+
+        const result = checkInput(rule, this.sink.value, this.map.messages, this.map.reading);
+        if (!result.ok) {
+            this.showError(result.error);
+            return;
+        }
+
+        this.commit(() => this.tabMove(false));
+    }
+
+    onEditorInput(e, typed = false) {
         if (!this.isEditing()) {
             return;
         }
@@ -1999,6 +2152,7 @@ class SheetController {
                 break;
             case 'autocomplete':
                 if (!e?.isComposing) {
+                    this.followSuggestInput(typed);
                     this.scheduleSuggest();
                 }
                 break;
@@ -2009,6 +2163,11 @@ class SheetController {
 
     // Composition can start while ready: only switch state, as recreating or refocusing would break it
     onCompositionStart() {
+        this.composing = true;
+        if (this.liveCompletion() && (this.popupKind === 'suggest')) {
+            this.highlight(-1);
+        }
+
         if (this.map.isEmpty) {
             this.sink.value = '';
             return;
@@ -2022,8 +2181,10 @@ class SheetController {
     }
 
     onCompositionEnd() {
+        this.composing = false;
         this.compositionEndAt = performance.now();
         if (this.isEditing() && this.currentRule().kind === 'autocomplete') {
+            this.followSuggestInput(true);
             this.scheduleSuggest();
         }
     }
@@ -2294,10 +2455,15 @@ class SheetController {
 
     // execCommand keeps the browser's own undo (Ctrl+Z) working; setRangeText is the fallback
     insertText(text) {
-        if (!document.execCommand('insertText', false, text)) {
-            this.sink.setRangeText(text, this.sink.selectionStart, this.sink.selectionEnd, 'end');
-            this.fit();
-            this.onEditorInput(null);
+        this.inserting = true;
+        try {
+            if (!document.execCommand('insertText', false, text)) {
+                this.sink.setRangeText(text, this.sink.selectionStart, this.sink.selectionEnd, 'end');
+                this.fit();
+                this.onEditorInput(null);
+            }
+        } finally {
+            this.inserting = false;
         }
     }
 
@@ -2568,6 +2734,8 @@ class SheetController {
             // Replayed characters never reached the sink, so start input with them explicitly
             if (this.canEdit(rule)) {
                 this.startInput(k.key);
+                this.onEditorInput(null, true);
+                this.advanceIfFull();
             }
             return true;
         }
@@ -2598,6 +2766,11 @@ class SheetController {
 
         switch (k.key) {
             case 'Escape':
+                if (this.liveCompletion()) {
+                    this.closePopup();
+                    this.dropCompletion();
+                    return true;
+                }
                 this.finishEdit();
                 return true;
             case 'Enter':
@@ -2674,7 +2847,8 @@ class SheetController {
         if (k.replay && k.key.length === 1 && !k.ctrl && (!k.alt || IS_MAC)) {
             this.sink.setRangeText(k.key, this.sink.selectionStart, this.sink.selectionEnd, 'end');
             this.fit();
-            this.onEditorInput(null);
+            this.onEditorInput(null, true);
+            this.advanceIfFull();
             return true;
         }
 
@@ -2760,16 +2934,16 @@ class SheetController {
         const last = this.popupItems.length - 1;
         switch (k.key) {
             case 'ArrowDown':
-                this.highlight(Math.min(this.popupIndex + 1, last));
+                this.moveHighlight(Math.min(this.popupIndex + 1, last));
                 return true;
             case 'ArrowUp':
-                this.highlight(Math.max(this.popupIndex - 1, this.popupKind === 'suggest' ? -1 : 0));
+                this.moveHighlight(Math.max(this.popupIndex - 1, this.popupKind === 'suggest' ? -1 : 0));
                 return true;
             case 'PageDown':
-                this.highlight(Math.min(Math.max(this.popupIndex, 0) + LIST_PAGE, last));
+                this.moveHighlight(Math.min(Math.max(this.popupIndex, 0) + LIST_PAGE, last));
                 return true;
             case 'PageUp':
-                this.highlight(Math.max(this.popupIndex - LIST_PAGE, 0));
+                this.moveHighlight(Math.max(this.popupIndex - LIST_PAGE, 0));
                 return true;
             case 'Enter':
             case 'Tab':
@@ -2779,6 +2953,7 @@ class SheetController {
                 return false;
             case 'Escape':
                 this.closePopup();
+                this.dropCompletion();
                 return true;
             default:
                 return false;
@@ -2841,33 +3016,65 @@ class SheetController {
             return;
         }
 
+        const order = direction === 'right' ? 'row' : 'col';
         if (this.hasRange()) {
-            this.moveInRange(direction === 'right' ? 'row' : 'col', back);
+            this.moveInRange(order, back);
             return;
         }
 
-        if (this.currentGroup() !== null) {
-            this.moveInGroup(direction === 'right' ? 'row' : 'col', back);
-            return;
-        }
-
-        const skip = this.opts.skipReadOnly !== 'none';
-        const free = this.outsideGroups();
-        let next;
-        if (direction === 'down') {
-            // Enter after Tabbing right returns to the column where the Tab run started, one row down (as in Excel)
-            const col = !back && this.tabStartCol >= 0 ? this.tabStartCol : this.col;
-            next = findNext(this.map, this.row, col, back ? 'up' : 'down', skip, false, free);
-        } else {
-            next = findNext(this.map, this.row, this.col, back ? 'left' : 'right', skip, this.opts.rowEnd === 'next', free);
-        }
+        // Enter after Tabbing right returns to the column where the Tab run started, one row down (as in Excel)
+        const col = direction === 'down' && !back && this.tabStartCol >= 0 ? this.tabStartCol : this.col;
+        const next = this.flowTarget(order, back, col, (r, c, reverse, accept, skip) => direction === 'down'
+            ? findNext(this.map, r, c, reverse ? 'up' : 'down', skip, false, accept)
+            : findNext(this.map, r, c, reverse ? 'left' : 'right', skip, this.opts.rowEnd === 'next', accept));
 
         // Only an input cell adds a row, never a read-only cell or label, even with no input cell below
         if (next) {
             this.moveTo(next.r, next.c);
-        } else if (!back && allowAdd && this.opts.lastRowEnter === 'add' && !this.map.isDisabled(this.row, this.col)) {
+        } else if (!back && allowAdd && this.opts.lastRowEnter === 'add' && !this.cyclesInGroup() && !this.map.isDisabled(this.row, this.col)) {
             this.addRow();
         }
+    }
+
+    cyclesInGroup() {
+        return this.opts.groupEnd !== 'next' && this.currentGroup() !== null;
+    }
+
+    flowTarget(order, back, col, normal) {
+        const skip = this.opts.skipReadOnly !== 'none';
+        const outside = (r, c) => this.map.groupAt(r, c) === null && !this.map.isPassed(r, c);
+        const group = this.currentGroup();
+        if (group !== null) {
+            if (this.opts.groupEnd !== 'next') {
+                return nextInGroup(this.map, group, this.row, this.col, order, back, skip);
+            }
+
+            return nextAcrossGroups(this.map, group, this.row, this.col, order, back, skip) ?? normal(this.row, col, back, outside, skip);
+        }
+
+        if (this.opts.groupEnd !== 'next') {
+            return normal(this.row, col, back, outside, skip);
+        }
+
+        const firsts = new Map();
+        const first = name => {
+            if (!firsts.has(name)) {
+                firsts.set(name, firstInGroup(this.map, name, order, back, skip));
+            }
+            return firsts.get(name);
+        };
+        const next = normal(this.row, col, back, (r, c) => {
+            const name = this.map.groupAt(r, c);
+            return name === null ? !this.map.isPassed(r, c) && (!skip || !this.map.isDisabled(r, c)) : first(name) !== null;
+        }, false);
+        const name = next ? this.map.groupAt(next.r, next.c) : null;
+        if (name === null) {
+            return next;
+        }
+
+        const edge = first(back ? this.map.groupOrder.at(-1) : this.map.groupOrder[0]);
+        const exit = edge ? normal(edge.r, edge.c, !back, outside, skip) : null;
+        return exit && exit.r === this.row && exit.c === this.col ? edge : first(name);
     }
 
     async addRow() {
@@ -2902,32 +3109,15 @@ class SheetController {
             return null;
         }
 
-        const skip = this.opts.skipReadOnly !== 'none';
-        const group = this.currentGroup();
-        if (group !== null) {
-            return nextInGroup(this.map, group, this.row, this.col, 'row', back, skip);
-        }
-
-        return findNext(this.map, this.row, this.col, back ? 'left' : 'right', skip, this.opts.rowEnd === 'next', this.outsideGroups());
+        return this.flowTarget('row', back, this.col, (r, c, reverse, accept, skip) => findNext(this.map, r, c, reverse ? 'left' : 'right', skip, this.opts.rowEnd === 'next', accept));
     }
 
     currentGroup() {
         return this.map.isEmpty ? null : this.map.groupAt(this.row, this.col);
     }
 
-    outsideGroups() {
-        return (r, c) => this.map.groupAt(r, c) === null;
-    }
-
-    moveInGroup(order, back) {
-        const next = nextInGroup(this.map, this.currentGroup(), this.row, this.col, order, back, this.opts.skipReadOnly !== 'none');
-        if (next) {
-            this.moveTo(next.r, next.c);
-        }
-    }
-
     leavesOnTab(back) {
-        return !this.hasRange() && this.currentGroup() === null && this.tabTarget(back) === null && this.opts.rowEnd === 'leave';
+        return !this.hasRange() && !this.cyclesInGroup() && this.tabTarget(back) === null && this.opts.rowEnd === 'leave';
     }
 
     // The browser's Tab cannot follow the asynchronous commit of a custom editor, so the element is found in document order
@@ -2952,13 +3142,13 @@ class SheetController {
         const group = this.currentGroup();
         const next = this.tabTarget(back);
         if (!next) {
-            return group !== null || this.opts.rowEnd !== 'leave';
+            return this.cyclesInGroup() || this.opts.rowEnd !== 'leave';
         }
 
         const start = this.tabStartCol >= 0 ? this.tabStartCol : this.col;
         const sameRow = next.r === this.row;
         this.moveTo(next.r, next.c);
-        if (!back && sameRow && this.opts.tabReturn && group === null) {
+        if (!back && sameRow && this.opts.tabReturn && group === null && this.map.groupAt(next.r, next.c) === null) {
             this.tabStartCol = start;
         }
         return true;
@@ -3896,7 +4086,7 @@ class SheetController {
         const row = this.row;
         const col = this.col;
         const rule = this.map.rule(row, col);
-        const text = this.sink.value;
+        const text = this.typedText();
         const query = all ? '' : text;
         if (!this.isEditing() || rule.kind !== 'autocomplete') {
             return;
@@ -3922,7 +4112,7 @@ class SheetController {
                 result = null;
             }
 
-            if (seq !== this.suggestSeq || this.disposed || row !== this.row || col !== this.col || !this.isEditing() || this.sink.value !== text) {
+            if (seq !== this.suggestSeq || this.disposed || row !== this.row || col !== this.col || !this.isEditing() || this.typedText() !== text) {
                 return;
             }
             items = (result ?? []).map(x => ({ value: x, text: x }));
@@ -3937,9 +4127,161 @@ class SheetController {
 
         this.popupKind = 'suggest';
         this.popupItems = items;
-        this.popupIndex = -1;
+        this.popupIndex = all ? -1 : this.suggestIndex(rule, items, text);
         this.renderList();
         this.showPopup();
+    }
+
+    typedText() {
+        return this.completion ? this.completion.typed : this.sink.value;
+    }
+
+    liveCompletion() {
+        if (this.completion && !this.isIntact(this.completion)) {
+            this.completion = null;
+        }
+        return this.completion;
+    }
+
+    isIntact(c) {
+        const sink = this.sink;
+        return (sink.value === c.shown) && (sink.selectionStart === c.head) && (sink.selectionEnd === c.shown.length);
+    }
+
+    caretAtEnd() {
+        const sink = this.sink;
+        return (sink.selectionStart === sink.selectionEnd) && (sink.selectionEnd === sink.value.length);
+    }
+
+    completesAt(rule, text) {
+        return autoCompletes(this.opts, rule) && !this.composing && this.caretAtEnd()
+            && !(rule.autoAdvance && reachesLimit(rule, prepareText(rule, text, this.map.reading)));
+    }
+
+    followSuggestInput(typed) {
+        const before = this.completion;
+        if (before && this.isIntact(before)) {
+            return;
+        }
+
+        const text = this.foldCompletion();
+        this.completable = typed;
+        const rule = this.currentRule();
+        if (typed && !rule.suggest && this.completesAt(rule, text)) {
+            const items = filterItems(rule.items ?? [], text);
+            const index = this.completeWith(items, text);
+            if (this.popupKind === 'suggest') {
+                this.highlight(index < 0 ? -1 : this.popupItems.indexOf(items[index]));
+            }
+            return;
+        }
+
+        this.showTyped(text);
+        if (before && (this.popupKind === 'suggest')) {
+            this.highlight(-1);
+        }
+    }
+
+    foldCompletion() {
+        const c = this.completion;
+        const value = this.sink.value;
+        this.completion = null;
+        if (!c || (c.typed.length !== c.head)) {
+            return value;
+        }
+
+        let same = 0;
+        while ((same < c.head) && (value[same] === c.shown[same])) {
+            same++;
+        }
+        return c.typed.slice(0, same) + value.slice(same);
+    }
+
+    suggestIndex(rule, items, text) {
+        if (!autoCompletes(this.opts, rule)) {
+            return -1;
+        }
+
+        const c = this.liveCompletion();
+        if (c) {
+            return items.findIndex(x => x.text === c.shown);
+        }
+
+        if (rule.suggest && this.completable && this.completesAt(rule, text)) {
+            return this.completeWith(items, text);
+        }
+        return -1;
+    }
+
+    completeWith(items, text) {
+        const found = completionOf(items, text);
+        if (!found) {
+            this.showTyped(text);
+            return -1;
+        }
+
+        this.showCompletion(items[found.index].text, text, found.head);
+        return found.index;
+    }
+
+    showCompletion(shown, typed, head) {
+        this.sink.value = shown;
+        this.sink.setSelectionRange(head, shown.length);
+        this.completion = { typed, shown, head };
+        this.fit();
+    }
+
+    showTyped(text) {
+        const sink = this.sink;
+        if (sink.value === text) {
+            return;
+        }
+
+        const start = sink.selectionStart;
+        const end = sink.selectionEnd;
+        const same = text.length === sink.value.length;
+        sink.value = text;
+        if (same) {
+            sink.setSelectionRange(start, end);
+        }
+        this.fit();
+    }
+
+    dropCompletion() {
+        const c = this.liveCompletion();
+        if (!c) {
+            return false;
+        }
+
+        this.completion = null;
+        this.completable = false;
+        this.showTyped(c.typed);
+        if (this.popupKind === 'suggest') {
+            this.highlight(-1);
+        }
+        return true;
+    }
+
+    moveHighlight(index) {
+        this.highlight(index);
+        if ((this.popupKind !== 'suggest') || !autoCompletes(this.opts, this.currentRule()) || this.composing) {
+            return;
+        }
+
+        const c = this.liveCompletion();
+        if (!c && !this.caretAtEnd()) {
+            return;
+        }
+
+        const typed = c ? c.typed : this.sink.value;
+        const item = this.popupItems[index];
+        const found = item ? completionOf([item], typed) : null;
+        this.completion = null;
+        if (found) {
+            this.showCompletion(item.text, typed, found.head);
+        } else {
+            this.showTyped(typed);
+        }
     }
 
     renderList() {
@@ -5112,6 +5454,10 @@ class SheetController {
         }
         if ((state === INPUT) || (state === EDIT) || (state === CUSTOM)) {
             this.clearCopy();
+        }
+        if ((state !== INPUT) && (state !== EDIT)) {
+            this.completion = null;
+            this.completable = false;
         }
         this.state = state;
         this.layer.dataset.mode = state;

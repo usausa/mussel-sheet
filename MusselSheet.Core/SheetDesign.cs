@@ -18,6 +18,8 @@ public sealed class SheetDesign
 
     public int? FrozenColumns { get; set; }
 
+    public string? MoveGroupEndMode { get; set; }
+
     public IReadOnlyList<SheetRowDesign>? Rows { get; set; }
 
     public IReadOnlyList<SheetColumnDesign>? Columns { get; set; }

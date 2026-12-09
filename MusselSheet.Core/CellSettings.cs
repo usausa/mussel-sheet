@@ -12,6 +12,10 @@ public sealed class CellSettings
 
     public string? MoveGroup { get; set; }
 
+    public bool? TabStop { get; set; }
+
+    public bool? AutoAdvanceEnabled { get; set; }
+
     public bool? Required { get; set; }
 
     public CellBound? Minimum { get; set; }
@@ -67,6 +71,8 @@ public sealed class CellSettings
         Format = Format,
         WrapText = WrapText,
         MoveGroup = MoveGroup,
+        TabStop = TabStop,
+        AutoAdvanceEnabled = AutoAdvanceEnabled,
         Required = Required,
         Minimum = Minimum,
         Maximum = Maximum,

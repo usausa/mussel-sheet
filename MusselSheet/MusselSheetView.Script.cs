@@ -111,6 +111,7 @@ public sealed partial class MusselSheetView
             SheetSkipReadOnlyMode.All => "all",
             _ => "enterTab"
         };
+        var groupEnd = (MoveGroupEndMode ?? Sheet.MoveGroupEndMode) == SheetMoveGroupEndMode.NextGroup ? "next" : "cycle";
         var (readyKeys, editingKeys) = KeysOf(Options);
         return new ScriptOptionsData(
             enterDirection,
@@ -118,6 +119,7 @@ public sealed partial class MusselSheetView
             TabReturnEnabled,
             rowEnd,
             skip,
+            groupEnd,
             LastRowEnterMode == SheetLastRowEnterMode.AddRow ? "add" : "stop",
             CommitMode == SheetCommitMode.Wait ? "wait" : "optimistic",
             IsAuto(Width) && IsAuto(Height),
@@ -128,6 +130,7 @@ public sealed partial class MusselSheetView
             AllowInsertColumns,
             AllowDeleteColumns,
             FillHandleEnabled,
+            AutoCompleteEnabled,
             FrozenRowCount,
             FrozenColumnCount,
             readyKeys,

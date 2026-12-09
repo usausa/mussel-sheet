@@ -53,6 +53,7 @@ public sealed class SheetDesignTests
 
         Assert.Equal((sheet.RowCount, sheet.ColumnCount, 28, 90), (copy.RowCount, copy.ColumnCount, copy.DefaultRowHeight, copy.DefaultColumnWidth));
         Assert.Equal((2, 1), (copy.FrozenRows, copy.FrozenColumns));
+        Assert.Equal(SheetMoveGroupEndMode.NextGroup, copy.MoveGroupEndMode);
         Assert.Equal((40, "表題"), (copy.Rows[0].Height, copy.Rows[0].Header));
         Assert.Equal((160, "品名"), (copy.Columns[0].Width, copy.Columns[0].Header));
         Assert.Equal("ja-JP", copy.Culture.Name);
@@ -74,6 +75,20 @@ public sealed class SheetDesignTests
     }
 
     [Fact]
+    public void MoveGroupsThatCycleAreTheDefaultAndNotWritten()
+    {
+        var sheet = new Sheet(2, 2);
+        sheet.Range("A1:B1").Configure(static c => c.MoveGroup = "g");
+
+        var json = SheetDesignJson.Write(sheet.ToDesign());
+
+        Assert.DoesNotContain("moveGroupEndMode", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("tabStop", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("autoAdvanceEnabled", json, StringComparison.Ordinal);
+        Assert.Equal(SheetMoveGroupEndMode.Cycle, Sheet.FromDesign(SheetDesignJson.Read(json)).MoveGroupEndMode);
+    }
+
+    [Fact]
     public void JsonIsReadable()
     {
         var json = SheetDesignJson.Write(DesignedSheet().ToDesign());
@@ -82,6 +97,9 @@ public sealed class SheetDesignTests
         Assert.Contains("\"pattern\": \"^[^<>]+$\"", json, StringComparison.Ordinal);
         Assert.Contains("\"kind\": \"number\"", json, StringComparison.Ordinal);
         Assert.Contains("\"frozenRows\": 2", json, StringComparison.Ordinal);
+        Assert.Contains("\"moveGroupEndMode\": \"nextGroup\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"tabStop\": false", json, StringComparison.Ordinal);
+        Assert.Contains("\"autoAdvanceEnabled\": true", json, StringComparison.Ordinal);
         Assert.Contains("\"characterRestriction\": \"halfwidth\"", json, StringComparison.Ordinal);
         Assert.Contains("\"style\": \"doubleLine\"", json, StringComparison.Ordinal);
         Assert.Contains("\"経費精算書\"", json, StringComparison.Ordinal);
@@ -363,7 +381,7 @@ public sealed class SheetDesignTests
 
     private static Sheet DesignedSheet()
     {
-        var sheet = new Sheet(6, 4) { DefaultRowHeight = 28, DefaultColumnWidth = 90, Culture = CultureInfo.GetCultureInfo("ja-JP"), FrozenRows = 2, FrozenColumns = 1 };
+        var sheet = new Sheet(6, 4) { DefaultRowHeight = 28, DefaultColumnWidth = 90, Culture = CultureInfo.GetCultureInfo("ja-JP"), FrozenRows = 2, FrozenColumns = 1, MoveGroupEndMode = SheetMoveGroupEndMode.NextGroup };
         sheet.Rows[0].Height = 40;
         sheet.Rows[0].Header = "表題";
         sheet.Columns[0].Width = 160;
@@ -392,6 +410,7 @@ public sealed class SheetDesignTests
         sheet.Range("A3:A5").Configure(c =>
         {
             c.MaxLength = 20;
+            c.AutoAdvanceEnabled = true;
             c.Pattern = "^[^<>]+$";
             c.InputMessage = "品名";
             c.MoveGroup = "明細";
@@ -415,6 +434,7 @@ public sealed class SheetDesignTests
             c.Kind = CellKind.Time;
             c.Maximum = new TimeOnly(18, 0);
             c.ImeMode = ImeMode.Off;
+            c.TabStop = false;
         });
         sheet.Range("D6").Configure(c =>
         {

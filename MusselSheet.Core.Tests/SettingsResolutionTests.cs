@@ -63,6 +63,35 @@ public sealed class SettingsResolutionTests
     }
 
     [Fact]
+    public void CellsAreTabStopsUntilARuleTurnsItOff()
+    {
+        var sheet = new Sheet(3, 3);
+        sheet.Configure(CellRange.Rows(1, 2), c => c.TabStop = false);
+        sheet.Configure(CellRange.Cell(2, 2), c => c.TabStop = true);
+        sheet.Configure(CellRange.Cell(1, 1), c => c.Kind = CellKind.Number);
+
+        Assert.True(sheet.GetSettings(0, 0).TabStop);
+        Assert.False(sheet.GetSettings(1, 1).TabStop);
+        Assert.False(sheet.GetSettings(2, 0).TabStop);
+        Assert.True(sheet.GetSettings(2, 2).TabStop);
+        Assert.False(sheet.GetSettings(1, 1).IsInputDisabled);
+    }
+
+    [Fact]
+    public void AutoAdvanceIsOffUntilARuleTurnsItOn()
+    {
+        var sheet = new Sheet(3, 3);
+        sheet.Configure(CellRange.Rows(1, 2), c => c.AutoAdvanceEnabled = true);
+        sheet.Configure(CellRange.Cell(2, 2), c => c.AutoAdvanceEnabled = false);
+        sheet.Configure(CellRange.Cell(1, 1), c => c.MaxLength = 4);
+
+        Assert.False(sheet.GetSettings(0, 0).AutoAdvanceEnabled);
+        Assert.True(sheet.GetSettings(1, 1).AutoAdvanceEnabled);
+        Assert.True(sheet.GetSettings(2, 0).AutoAdvanceEnabled);
+        Assert.False(sheet.GetSettings(2, 2).AutoAdvanceEnabled);
+    }
+
+    [Fact]
     public void LabelIsInputDisabled()
     {
         var sheet = new Sheet(2, 2);

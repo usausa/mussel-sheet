@@ -50,6 +50,32 @@ public sealed class ViewMethodTests : BunitContext
     }
 
     [Fact]
+    public async Task TheMoveGroupEndModeOfTheSheetReachesTheScriptUnlessTheViewOverridesIt()
+    {
+        var sheet = new Sheet(2, 2);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
+        var attached = (JsonElement)JSInterop.Invocations["attach"].Single().Arguments[2]!;
+        Assert.Equal("cycle", attached.GetProperty("groupEnd").GetString());
+
+        await cut.InvokeAsync(() => sheet.MoveGroupEndMode = SheetMoveGroupEndMode.NextGroup).ConfigureAwait(true);
+        Assert.Equal("next", ((JsonElement)JSInterop.Invocations["setOptions"][^1].Arguments[0]!).GetProperty("groupEnd").GetString());
+
+        cut.Render(p => p.Add(x => x.MoveGroupEndMode, SheetMoveGroupEndMode.Cycle));
+        Assert.Equal("cycle", ((JsonElement)JSInterop.Invocations["setOptions"][^1].Arguments[0]!).GetProperty("groupEnd").GetString());
+    }
+
+    [Fact]
+    public void AutoCompleteReachesTheScriptUntilTheViewTurnsItOff()
+    {
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(1, 1)));
+        Assert.True(cut.Instance.AutoCompleteEnabled);
+        Assert.True(((JsonElement)JSInterop.Invocations["attach"].Single().Arguments[2]!).GetProperty("autoComplete").GetBoolean());
+
+        cut.Render(p => p.Add(x => x.AutoCompleteEnabled, false));
+        Assert.False(((JsonElement)JSInterop.Invocations["setOptions"][^1].Arguments[0]!).GetProperty("autoComplete").GetBoolean());
+    }
+
+    [Fact]
     public async Task EditorContextCommitsItsValueOrCancels()
     {
         var sheet = new Sheet(1, 1);

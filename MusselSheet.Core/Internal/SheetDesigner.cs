@@ -20,6 +20,7 @@ internal static class SheetDesigner
         Culture = sheet.Culture.Name,
         FrozenRows = sheet.FrozenRows == 0 ? null : sheet.FrozenRows,
         FrozenColumns = sheet.FrozenColumns == 0 ? null : sheet.FrozenColumns,
+        MoveGroupEndMode = sheet.MoveGroupEndMode == SheetMoveGroupEndMode.Cycle ? null : NameOf<SheetMoveGroupEndMode>(sheet.MoveGroupEndMode),
         Rows = NullIfEmpty(sheet.Rows.Where(x => (x.Height is not null) || (x.Header is not null)).Select(x => new SheetRowDesign { Index = x.Index, Height = x.Height, Header = x.Header })),
         Columns = NullIfEmpty(sheet.Columns.Where(x => (x.Width is not null) || (x.Header is not null)).Select(x => new SheetColumnDesign { Index = x.Index, Width = x.Width, Header = x.Header })),
         Rules = NullIfEmpty(sheet.Rules.Select(x => ToRule(x, functions))),
@@ -55,6 +56,7 @@ internal static class SheetDesigner
 
             sheet.FrozenRows = design.FrozenRows ?? 0;
             sheet.FrozenColumns = design.FrozenColumns ?? 0;
+            sheet.MoveGroupEndMode = Parse<SheetMoveGroupEndMode>(design.MoveGroupEndMode) ?? SheetMoveGroupEndMode.Cycle;
 
             foreach (var row in design.Rows ?? [])
             {
@@ -104,6 +106,8 @@ internal static class SheetDesigner
             Format = settings.Format,
             WrapText = settings.WrapText,
             MoveGroup = settings.MoveGroup,
+            TabStop = settings.TabStop,
+            AutoAdvanceEnabled = settings.AutoAdvanceEnabled,
             Required = settings.Required,
             Minimum = settings.Minimum?.ToString(),
             Maximum = settings.Maximum?.ToString(),
@@ -239,6 +243,8 @@ internal static class SheetDesigner
             Format = rule.Format,
             WrapText = rule.WrapText,
             MoveGroup = rule.MoveGroup,
+            TabStop = rule.TabStop,
+            AutoAdvanceEnabled = rule.AutoAdvanceEnabled,
             Required = rule.Required,
             Minimum = ToBound(rule.Minimum),
             Maximum = ToBound(rule.Maximum),

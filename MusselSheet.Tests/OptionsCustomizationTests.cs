@@ -17,12 +17,14 @@ public sealed class OptionsCustomizationTests : BunitContext
             o.Defaults.MoveAfterReturnDirection = SheetMoveDirection.Right;
             o.Defaults.ShowGridLines = false;
             o.Defaults.UndoLimit = 10;
+            o.Defaults.AutoCompleteEnabled = false;
         });
 
         var plain = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)));
         Assert.Equal(SheetMoveDirection.Right, plain.Instance.MoveAfterReturnDirection);
         Assert.False(plain.Instance.ShowGridLines);
         Assert.Equal(10, plain.Instance.UndoLimit);
+        Assert.False(plain.Instance.AutoCompleteEnabled);
         Assert.Equal(SheetValidationMode.Stay, plain.Instance.ValidationMode);
 
         var own = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)).Add(x => x.MoveAfterReturnDirection, SheetMoveDirection.Down));

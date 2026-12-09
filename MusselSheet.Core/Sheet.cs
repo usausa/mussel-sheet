@@ -92,6 +92,19 @@ public sealed partial class Sheet
         }
     }
 
+    public SheetMoveGroupEndMode MoveGroupEndMode
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                NotifyLayout();
+            }
+        }
+    }
+
     // Not set, the sheet uses the built-in languages until a view shows it with registered options
     public MusselSheetOptions? Options
     {

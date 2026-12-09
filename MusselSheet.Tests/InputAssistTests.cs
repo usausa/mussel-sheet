@@ -39,6 +39,11 @@ public sealed class InputAssistTests : BunitContext
             c.MoveGroup = "見出し";
             c.InputMessage = "見出しの説明";
         });
+        sheet.Range("B1").Configure(static c =>
+        {
+            c.TabStop = false;
+            c.AutoAdvanceEnabled = true;
+        });
 
         sheet.Range("C1").Configure(c =>
         {
@@ -51,6 +56,10 @@ public sealed class InputAssistTests : BunitContext
         Assert.Equal("見出し", map.Rules[first[0]].Group);
         Assert.Equal("見出しの説明", map.Rules[first[1]].Note);
         Assert.Null(map.Rules[first[2]].Group);
+        Assert.True(map.Rules[first[0]].TabStop);
+        Assert.False(map.Rules[first[1]].TabStop);
+        Assert.False(map.Rules[first[0]].AutoAdvance);
+        Assert.True(map.Rules[first[1]].AutoAdvance);
         Assert.Null(map.Rules[first[2]].Note);
         Assert.Null(map.Rules[map.Patterns[map.RowPatterns[1]][0]].Group);
         Assert.Null(sheet.GetSettings(0, 2).MoveGroup);

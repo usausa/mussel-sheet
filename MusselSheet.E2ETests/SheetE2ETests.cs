@@ -777,6 +777,152 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Note).ToBeHiddenAsync();
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EnterAndTabPassOverTheNotesWhileArrowsAndClicksStopThere(string mode)
+    {
+        var sample = await OpenAsync("input-assist", mode);
+
+        await sample.Cell(2, 3).ClickAsync();
+        await sample.Keyboard.TypeAsync("123456");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B2");
+        await Expect(sample.Cell(2, 3)).ToHaveTextAsync("123456");
+
+        await sample.Cell(4, 2).ClickAsync();
+        await sample.Keyboard.PressAsync("Tab");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
+        await sample.Keyboard.PressAsync("Shift+Tab");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C5");
+        await sample.Keyboard.TypeAsync("1200");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
+
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await sample.Keyboard.PressAsync("ArrowRight");
+        await sample.Keyboard.PressAsync("ArrowRight");
+        await sample.Keyboard.PressAsync("ArrowRight");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: D5");
+
+        await sample.Cell(5, 3).ClickAsync();
+        await sample.Keyboard.TypeAsync("Receipt");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(5, 3)).ToHaveTextAsync("Receipt");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A7");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TypingTheLastDigitMovesOnWhileACompositionAPasteAndEditingWaitForEnter(string mode)
+    {
+        var sample = await OpenAsync("japanese-form", mode);
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var cdp = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("1000002");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: E2");
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("100-0002");
+
+        await sample.Cell(8, 3).ClickAsync();
+        await sample.Keyboard.TypeAsync("12");
+        await Expect(sink).ToHaveValueAsync("12");
+        await sample.Keyboard.TypeAsync("0");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: E9");
+        await Expect(sample.Cell(8, 3)).ToHaveTextAsync("120");
+        await Expect(sample.Cell(8, 5)).ToHaveTextAsync("54,000");
+
+        await sample.Cell(9, 3).ClickAsync();
+        await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "１２３", ["selectionStart"] = 3, ["selectionEnd"] = 3 });
+        await cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "１２３" });
+        await sample.Page.WaitForTimeoutAsync(200);
+        await Expect(sink).ToHaveValueAsync("１２３");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: D10");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(9, 3)).ToHaveTextAsync("123");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: D11");
+
+        await sample.Keyboard.TypeAsync("1");
+        await sample.DispatchClipboardAsync("paste", "23");
+        await Expect(sink).ToHaveValueAsync("123");
+        await sample.Keyboard.PressAsync("Escape");
+
+        await sample.Cell(8, 3).ClickAsync();
+        await sample.Keyboard.PressAsync("F2");
+        await sample.Keyboard.PressAsync("Backspace");
+        await sample.Keyboard.TypeAsync("5");
+        await sample.Page.WaitForTimeoutAsync(200);
+        await Expect(sink).ToHaveValueAsync("125");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: D9");
+        await sample.Keyboard.TypeAsync("4");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Page.Locator(".mussel-sheet-tip")).ToHaveTextAsync("Enter 3 digits or fewer.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EnterWalksThroughEachTwoRowRecordAndMovesOnToTheNextRecord(string mode)
+    {
+        var sample = await OpenAsync("two-row-details", mode);
+
+        await sample.Cell(2, 1).ClickAsync();
+        foreach (var expected in new[] { "B4", "C3", "C4", "B5", "B6", "C5", "C6", "B7" })
+        {
+            await sample.Keyboard.PressAsync("Enter");
+            await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {expected}");
+        }
+
+        foreach (var expected in new[] { "C6", "C5", "B6", "B5", "C4" })
+        {
+            await sample.Keyboard.PressAsync("Shift+Enter");
+            await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {expected}");
+        }
+
+        foreach (var expected in new[] { "B5", "C5", "B6" })
+        {
+            await sample.Keyboard.PressAsync("Tab");
+            await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {expected}");
+        }
+
+        await sample.Cell(11, 2).ClickAsync();
+        await sample.Keyboard.TypeAsync("300");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(11, 2)).ToHaveTextAsync("300");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C12");
+        await sample.Keyboard.PressAsync("Tab");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C12");
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C11");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EnterGoesDownTheLeftColumnOfTheJapaneseFormAndThenDownTheRightColumn(string mode)
+    {
+        var sample = await OpenAsync("japanese-form", mode);
+
+        await sample.Cell(1, 1).ClickAsync();
+        foreach (var expected in new[] { "B3", "B4", "E2", "E3", "E4", "B5", "B6" })
+        {
+            await sample.Keyboard.PressAsync("Enter");
+            await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {expected}");
+        }
+
+        foreach (var expected in new[] { "B5", "E4", "E3", "E2", "B4", "B3", "B2" })
+        {
+            await sample.Keyboard.PressAsync("Shift+Enter");
+            await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {expected}");
+        }
+
+        await sample.Cell(4, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+Tab");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: E4");
+        await sample.Cell(1, 4).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+Enter");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B4");
+        await sample.Keyboard.PressAsync("Tab");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: E2");
+    }
+
     [Fact]
     public async Task ActiveFrameIsDrawnOverTheHeaderLines()
     {
@@ -2038,17 +2184,45 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         var sample = await OpenAsync("cell-kinds", mode);
         var cell = sample.Cell(15, 1);
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
         var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var focused = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item.mussel-sheet-focus");
 
         await cell.ClickAsync();
         await sample.Keyboard.TypeAsync("a");
         await Expect(items).Not.ToHaveCountAsync(0);
         await sample.Keyboard.TypeAsync("l");
         await Expect(items).ToHaveTextAsync(["Alder Logistics", "Fern Chemicals"]);
+        await Expect(focused).ToHaveTextAsync("Alder Logistics");
+        await Expect(sink).ToHaveValueAsync("Alder Logistics");
+        await Expect(sink).ToHaveJSPropertyAsync("selectionStart", 2);
+        await Expect(sink).ToHaveJSPropertyAsync("selectionEnd", 15);
+
         await sample.Keyboard.PressAsync("ArrowDown");
+        await Expect(focused).ToHaveTextAsync("Fern Chemicals");
+        await Expect(sink).ToHaveValueAsync("al");
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await Expect(focused).ToHaveTextAsync("Alder Logistics");
+        await Expect(sink).ToHaveValueAsync("Alder Logistics");
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await Expect(focused).ToHaveCountAsync(0);
+        await Expect(sink).ToHaveValueAsync("al");
+        await sample.Keyboard.PressAsync("ArrowDown");
+        await Expect(sink).ToHaveValueAsync("Alder Logistics");
+        await sample.Keyboard.PressAsync("Backspace");
+        await Expect(sink).ToHaveValueAsync("al");
+        await Expect(focused).ToHaveCountAsync(0);
+        await sample.Keyboard.TypeAsync("d");
+        await Expect(focused).ToHaveTextAsync("Alder Logistics");
+        await Expect(sink).ToHaveValueAsync("Alder Logistics");
         await sample.Keyboard.PressAsync("Enter");
         await Expect(cell).ToHaveTextAsync("Alder Logistics");
         await Expect(items).ToHaveCountAsync(0);
+
+        await cell.ClickAsync();
+        await sample.Keyboard.TypeAsync("ce");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(cell).ToHaveTextAsync("ce");
     }
 
     [Fact]
@@ -2112,7 +2286,105 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     [Fact]
     public async Task AltDownFromTheCellListsEveryItemOfAnAutoComplete()
     {
-        // No sample gives an auto complete Items, so the rules C# sends are changed in the browser
+        var sample = await OpenAsync("japanese-form", "server");
+        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var cell = sample.Cell(10, 0);
+
+        await cell.ClickAsync();
+        await sample.Keyboard.TypeAsync("ホチキスの針");
+        await Expect(items).ToHaveTextAsync(["ホチキスの針"]);
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(cell).ToHaveTextAsync("ホチキスの針");
+
+        await cell.ClickAsync();
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(items).ToHaveTextAsync(["コピー用紙(A4)", "コピー用紙(A3)", "ボールペン(黒)", "ボールペン(赤)", "クリアファイル", "ホチキス", "ホチキスの針", "付箋"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TypingCompletesAnItemNameAtOnceAndTheKeysChangeOrTakeBackTheRest(string mode)
+    {
+        var sample = await OpenAsync("japanese-form", mode);
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var focused = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item.mussel-sheet-focus");
+        var cell = sample.Cell(10, 0);
+
+        await cell.ClickAsync();
+        await sample.Keyboard.TypeAsync("ボ");
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+        await Expect(sink).ToHaveJSPropertyAsync("selectionStart", 1);
+        await Expect(sink).ToHaveJSPropertyAsync("selectionEnd", 8);
+        await Expect(items).ToHaveTextAsync(["ボールペン(黒)", "ボールペン(赤)"]);
+        await Expect(focused).ToHaveTextAsync("ボールペン(黒)");
+
+        await sample.Keyboard.PressAsync("ArrowDown");
+        await Expect(sink).ToHaveValueAsync("ボールペン(赤)");
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await sample.Keyboard.PressAsync("ArrowUp");
+        await Expect(focused).ToHaveCountAsync(0);
+        await Expect(sink).ToHaveValueAsync("ボ");
+        await sample.Keyboard.PressAsync("ArrowDown");
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+
+        await sample.Keyboard.PressAsync("Backspace");
+        await Expect(sink).ToHaveValueAsync("ボ");
+        await Expect(focused).ToHaveCountAsync(0);
+        await sample.Keyboard.TypeAsync("ー");
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+        await sample.Keyboard.PressAsync("Delete");
+        await sample.Keyboard.PressAsync("Backspace");
+        await sample.Page.WaitForTimeoutAsync(400);
+        await Expect(sink).ToHaveValueAsync("ボ");
+        await Expect(items).ToHaveTextAsync(["ボールペン(黒)", "ボールペン(赤)"]);
+        await Expect(focused).ToHaveCountAsync(0);
+
+        await sample.Keyboard.TypeAsync("ー");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(items).ToHaveCountAsync(0);
+        await Expect(sink).ToHaveValueAsync("ボー");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(cell).ToHaveTextAsync(String.Empty);
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A11");
+
+        await sample.Keyboard.TypeAsync("ホチ");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(cell).ToHaveTextAsync("ホチキス");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A12");
+
+        await sample.Keyboard.TypeAsync("ク");
+        await sample.Keyboard.PressAsync("ArrowRight");
+        await Expect(sample.Cell(11, 0)).ToHaveTextAsync("クリアファイル");
+    }
+
+    [Fact]
+    public async Task CompletionWaitsForTheEndOfACompositionAndSkipsAPaste()
+    {
+        var sample = await OpenAsync("japanese-form", "server");
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var cdp = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+
+        await sample.Cell(10, 0).ClickAsync();
+        await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "ボ", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await sample.Page.WaitForTimeoutAsync(400);
+        await Expect(sink).ToHaveValueAsync("ボ");
+        await cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "ボ" });
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+        await sample.Page.WaitForTimeoutAsync(200);
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(10, 0)).ToHaveTextAsync("ボールペン(黒)");
+
+        await sample.Cell(11, 0).ClickAsync();
+        await sample.Keyboard.PressAsync("F2");
+        await sample.DispatchClipboardAsync("paste", "ホ");
+        await sample.Page.WaitForTimeoutAsync(400);
+        await Expect(sink).ToHaveValueAsync("ホ");
+    }
+
+    [Fact]
+    public async Task TheRestOfACompletionDoesNotMoveOnWhileTypingUpToTheLimitDoes()
+    {
         var sample = opened = await app.OpenBlankAsync();
         await sample.Page.AddInitScriptAsync(
             """
@@ -2125,9 +2397,9 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
                     if (Array.isArray(value)) {
                         value.forEach(x => visit(x, depth + 1));
                     } else if (value && (Object.getPrototypeOf(value) === Object.prototype)) {
-                        if ((value.kind === 'autocomplete') && value.suggest) {
-                            value.suggest = false;
-                            value.items = ['Acme Corporation', 'Birch Printing', 'Cedar Construction'].map(x => ({ value: x, text: x }));
+                        if (value.kind === 'autocomplete') {
+                            value.maxLength = 8;
+                            value.autoAdvance = true;
                         }
                         Object.values(value).forEach(x => visit(x, depth + 1));
                     }
@@ -2139,20 +2411,19 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
                 };
             })();
             """);
-        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? "server"}?redirect=%2Fcell-kinds");
+        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? "server"}?redirect=%2Fjapanese-form");
         await sample.WaitForSheetAsync();
-        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
-        var cell = sample.Cell(15, 1);
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
 
-        await cell.ClickAsync();
-        await sample.Keyboard.TypeAsync("Birch Printing");
-        await Expect(items).ToHaveTextAsync(["Birch Printing"]);
-        await sample.Keyboard.PressAsync("Enter");
-        await Expect(cell).ToHaveTextAsync("Birch Printing");
+        await sample.Cell(10, 0).ClickAsync();
+        await sample.Keyboard.TypeAsync("ボ");
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+        await sample.Page.WaitForTimeoutAsync(200);
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A11");
 
-        await cell.ClickAsync();
-        await sample.Keyboard.PressAsync("Alt+ArrowDown");
-        await Expect(items).ToHaveTextAsync(["Acme Corporation", "Birch Printing", "Cedar Construction"]);
+        await sample.Keyboard.TypeAsync("ールペン(黒)");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: D11");
+        await Expect(sample.Cell(10, 0)).ToHaveTextAsync("ボールペン(黒)");
     }
 
     [Theory]
@@ -2383,7 +2654,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         sample.Page.PageError += (_, error) => errors.Add(error);
 
         var links = sample.Page.Locator("a.mud-nav-link");
-        await Expect(links).ToHaveCountAsync(18);
+        await Expect(links).ToHaveCountAsync(19);
         foreach (var text in await links.AllTextContentsAsync())
         {
             await links.GetByText(text, new() { Exact = true }).ClickAsync();

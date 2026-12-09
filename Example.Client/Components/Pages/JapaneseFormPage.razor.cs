@@ -19,6 +19,8 @@ public sealed partial class JapaneseFormPage
 
     private static readonly string[] ReportFiles = ["InvoiceData.cs", "InvoiceReportBuilder.cs"];
 
+    private static readonly CellListItem[] ItemNames = ["コピー用紙(A4)", "コピー用紙(A3)", "ボールペン(黒)", "ボールペン(赤)", "クリアファイル", "ホチキス", "ホチキスの針", "付箋"];
+
     private static readonly SheetDayMark DayOff = new() { Off = true };
 
     private static readonly Dictionary<DateOnly, SheetDayMark> Holidays = new()
@@ -50,7 +52,7 @@ public sealed partial class JapaneseFormPage
 
     private static Sheet CreateSheet()
     {
-        var sheet = new Sheet(18, 6) { Culture = CultureInfo.GetCultureInfo("ja-JP") };
+        var sheet = new Sheet(18, 6) { Culture = CultureInfo.GetCultureInfo("ja-JP"), MoveGroupEndMode = SheetMoveGroupEndMode.NextGroup };
         int[] widths = [90, 110, 110, 90, 110, 130];
         using (sheet.BeginUpdate())
         {
@@ -79,6 +81,8 @@ public sealed partial class JapaneseFormPage
                 sheet.Range(field).Merge();
             }
 
+            sheet.Range("B2:C4").Configure(static c => c.MoveGroup = "left");
+            sheet.Range("E2:F4").Configure(static c => c.MoveGroup = "right");
             sheet.Range("B2").Configure(static c =>
             {
                 c.Kind = CellKind.Date;
@@ -102,7 +106,8 @@ public sealed partial class JapaneseFormPage
                 c.Kind = CellKind.Mask;
                 c.Mask = "999-9999";
                 c.ImeMode = ImeMode.Off;
-                c.InputMessage = "区切りは省けます";
+                c.AutoAdvanceEnabled = true;
+                c.InputMessage = "区切りは省けます。7 桁で次へ進みます";
             });
             sheet.Range("E4").Configure(static c =>
             {
@@ -129,6 +134,12 @@ public sealed partial class JapaneseFormPage
                 sheet.Range($"A{row}:C{row}").Merge();
             }
 
+            sheet.Range("A9:A13").Configure(static c =>
+            {
+                c.Kind = CellKind.AutoComplete;
+                c.Items = ItemNames;
+                c.InputMessage = "候補と頭が合うと残りを補います";
+            });
             sheet.Range("D9:E13").Configure(static c =>
             {
                 c.Kind = CellKind.Number;
@@ -136,6 +147,12 @@ public sealed partial class JapaneseFormPage
                 c.Minimum = 0;
                 c.Maximum = 100000000;
                 c.ImeMode = ImeMode.Off;
+            });
+            sheet.Range("D9:D13").Configure(static c =>
+            {
+                c.MaxLength = 3;
+                c.AutoAdvanceEnabled = true;
+                c.InputMessage = "3 桁で単価へ進みます";
             });
 
             sheet.Range("A14:E16").Configure(static c =>

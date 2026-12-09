@@ -215,7 +215,7 @@ internal static partial class CellInput
             return settings.Required ? texts.Required : null;
         }
 
-        return CheckRange(value, settings, context) ?? CheckLength(value, settings, texts) ?? CheckCharacters(value, settings, texts) ??
+        return CheckRange(value, settings, context) ?? CheckLength(value, text, settings, texts) ?? CheckCharacters(value, settings, texts) ??
             CheckPattern(text, settings.Kind == CellKind.Checkbox ? null : settings.Pattern, texts);
     }
 
@@ -656,24 +656,43 @@ internal static partial class CellInput
         _ => false
     };
 
-    private static string? CheckLength(object value, ResolvedCellSettings settings, SheetTexts texts)
+    private static string? CheckLength(object value, string text, ResolvedCellSettings settings, SheetTexts texts)
     {
-        if (value is not string text)
+        if ((value is decimal) && (settings.Kind == CellKind.Number))
+        {
+            return (settings.MaxLength is { } maxDigits) && (CountDigits(text) > maxDigits) ? InputContext.Fill(texts.MaxDigits, maxDigits) : null;
+        }
+
+        if (value is not string characters)
         {
             return null;
         }
 
-        if ((settings.MaxLength is { } maxLength) && (CountCharacters(text) > maxLength))
+        if ((settings.MaxLength is { } maxLength) && (CountCharacters(characters) > maxLength))
         {
             return InputContext.Fill(texts.MaxLength, maxLength);
         }
 
-        if ((settings.MaxByteLength is { } maxByteLength) && (CountBytes(text) > maxByteLength))
+        if ((settings.MaxByteLength is { } maxByteLength) && (CountBytes(characters) > maxByteLength))
         {
             return InputContext.Fill(texts.MaxByteLength, maxByteLength);
         }
 
         return null;
+    }
+
+    private static int CountDigits(string text)
+    {
+        var count = 0;
+        foreach (var ch in text)
+        {
+            if (Char.IsAsciiDigit(ch))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static string? CheckCharacters(object value, ResolvedCellSettings settings, SheetTexts texts)

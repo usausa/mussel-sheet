@@ -139,6 +139,9 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     [Parameter]
     public int? FrozenColumns { get; set; }
 
+    [Parameter]
+    public SheetMoveGroupEndMode? MoveGroupEndMode { get; set; }
+
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
@@ -174,6 +177,9 @@ public sealed partial class MusselSheetView : IAsyncDisposable
 
     [Parameter]
     public bool FillHandleEnabled { get; set; } = true;
+
+    [Parameter]
+    public bool AutoCompleteEnabled { get; set; } = true;
 
     [Parameter]
     public SheetCommitMode CommitMode { get; set; } = SheetCommitMode.Optimistic;
@@ -565,6 +571,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
         AllowInsertColumns = defaults.AllowInsertColumns ?? AllowInsertColumns;
         AllowDeleteColumns = defaults.AllowDeleteColumns ?? AllowDeleteColumns;
         FillHandleEnabled = defaults.FillHandleEnabled ?? FillHandleEnabled;
+        AutoCompleteEnabled = defaults.AutoCompleteEnabled ?? AutoCompleteEnabled;
     }
 
     private void Unsubscribe()

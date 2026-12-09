@@ -14,6 +14,10 @@ public sealed class CellRuleDesign
 
     public string? MoveGroup { get; set; }
 
+    public bool? TabStop { get; set; }
+
+    public bool? AutoAdvanceEnabled { get; set; }
+
     public bool? Required { get; set; }
 
     public string? Minimum { get; set; }

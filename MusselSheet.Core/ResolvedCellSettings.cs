@@ -14,6 +14,10 @@ public sealed record ResolvedCellSettings
 
     public string? MoveGroup { get; init; }
 
+    public bool TabStop { get; init; } = true;
+
+    public bool AutoAdvanceEnabled { get; init; }
+
     public bool Required { get; init; }
 
     public CellBound? Minimum { get; init; }

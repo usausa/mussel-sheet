@@ -16,6 +16,7 @@ public static class JapaneseTexts
         AtMost = "{0} 以下で入力してください",
         MaxLength = "{0} 文字以内で入力してください",
         MaxByteLength = "{0} バイト以内で入力してください(全角は2バイト)",
+        MaxDigits = "{0} 桁以内で入力してください",
         Pattern = "入力の形式が正しくありません",
         Mask = "{0} の形で入力してください",
         Characters = "入力できない文字が含まれています",

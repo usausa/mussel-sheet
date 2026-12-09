@@ -37,4 +37,6 @@ public sealed class MusselSheetDefaults
     public bool? AllowDeleteColumns { get; set; }
 
     public bool? FillHandleEnabled { get; set; }
+
+    public bool? AutoCompleteEnabled { get; set; }
 }

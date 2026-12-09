@@ -23,8 +23,10 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `RowEndMode` | `SheetRowEndMode` | `NextRow` | At the last input cell of a row: `NextRow`, `Stop` or `LeaveSheet` (Tab only) |
 | `SkipReadOnlyMode` | `SheetSkipReadOnlyMode` | `EnterAndTab` | Which keys skip input-disabled cells: `None`, `EnterAndTab` or `All` |
 | `LastRowEnterMode` | `SheetLastRowEnterMode` | `Stop` | `AddRow` adds a row below when Enter is pressed on the last input cell |
+| `MoveGroupEndMode` | `SheetMoveGroupEndMode?` | `null` | Overrides `Sheet.MoveGroupEndMode` |
 | `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu |
 | `FillHandleEnabled` | `bool` | `true` | Fill handle of the selection |
+| `AutoCompleteEnabled` | `bool` | `true` | Completes the typed text of `AutoComplete` cells with the first candidate that starts with it |
 | `CommitMode` | `SheetCommitMode` | `Optimistic` | `Optimistic` moves without waiting for C#; `Wait` moves after C# accepted the value |
 | `ValidationMode` | `SheetValidationMode` | `Stay` | On a validation error: `Stay` in the cell, `Revert`, or `AcceptAndMark` |
 | `UndoLimit` | `int` | `100` | Number of undo steps |
@@ -72,6 +74,7 @@ The model of the sheet. Rows and columns are numbered from 0; addresses use the 
 | `RowCount`, `ColumnCount`, `Rows`, `Columns` | Size, and `SheetRow` / `SheetColumn` with `Height` / `Width` and `Header` |
 | `DefaultRowHeight`, `DefaultColumnWidth` | Default sizes in pixels |
 | `FrozenRows`, `FrozenColumns` | Rows from the top and columns from the left that stay visible |
+| `MoveGroupEndMode` | Where the last cell of a move group goes: `Cycle` (its first cell) or `NextGroup` (the first cell of the next group) |
 | `Culture` | How text is shown and read; the current culture by default. Taken as a read-only copy, so a change to the culture needs it set again |
 | `Options` | The `MusselSheetOptions` the sheet and its view follow. If not set, the registered ones once a view shows the sheet, and the built-in languages until then |
 | `this[row, column]`, `this[address]` | A `Cell` with `Value`, `Text`, `EditText`, `InputText`, `Error`, `Settings` and `GetValue<T>()` |
@@ -110,8 +113,10 @@ Everything is optional, and later settings win item by item. `Sheet.GetSettings`
 | `ReadOnly` | The cell can be selected and copied but not edited |
 | `Format` | A .NET format string; dates also take the era symbols of the sheet's culture (`ggge年M月d日`) |
 | `WrapText` | Alt+Enter adds a line break, and the text wraps in the cell |
-| `MoveGroup` | Enter and Tab cycle inside cells of the same name |
-| `Required`, `Minimum`, `Maximum`, `MaxLength`, `MaxByteLength`, `Pattern` | Input rules; the limits (`CellBound`) take a number, a `DateOnly` or a `TimeOnly` |
+| `MoveGroup` | Enter and Tab go through cells of the same name like a selected range; see `Sheet.MoveGroupEndMode` |
+| `TabStop` | `false` makes Enter and Tab pass over the cell; arrows and clicks still stop there |
+| `AutoAdvanceEnabled` | Moves on like Tab when typing reaches `MaxLength`, `MaxByteLength` or a filled `Mask` |
+| `Required`, `Minimum`, `Maximum`, `MaxLength`, `MaxByteLength`, `Pattern` | Input rules; the limits (`CellBound`) take a number, a `DateOnly` or a `TimeOnly`. `MaxLength` of a `Number` cell is the number of digits |
 | `Items`, `SuggestionProvider` | The items of a list or an auto complete (`CellListItem` with `Value` and `Text`; the display text is stored as the `Value`), and candidates of an auto complete from a function |
 | `ErrorMessage`, `InputMessage` | The message of an error, and the note shown when the cell is selected |
 | `ValidationMode` | Overrides the mode of the view |
@@ -132,6 +137,9 @@ Everything is optional, and later settings win item by item. `Sheet.GetSettings`
 | `Formatter` | `CellFormatContext`: `Sheet`, `Address`, `Value`, `Text` | The shown text, or `null` |
 | `StyleProvider` | `CellFormatContext` | A `CellStyle` to add, or `null` |
 | `SuggestionProvider` | `CellSuggestionContext`: `Sheet`, `Address`, `Text`, `CancellationToken` | The candidates |
+
+The digits of a `Number` cell leave out signs, group separators and the decimal point, and auto-advance counts them the same way. A `Corrector` cell counts the typed text for auto-advance, so set its limits to fit the corrected form. Auto-advance goes sideways like Tab whatever `MoveAfterReturnDirection` is. With `CommitMode.Wait` it waits for C# like Enter, and a composition started in the next cell while it waits is lost.  
+Where move groups are records of several rows (`NextGroup`), the app adds records: `LastRowEnterMode.AddRow` adds one row, not a record, so keep `Stop`.  
 
 `SheetSuggestions.Column` is a `SuggestionProvider` that suggests the other values of the column: the values of the cells in the same column that use the same function, each once in any case and width, those that start with the text before those that contain it, each group in the order of the sheet's culture. Matching is the same as for `Items`. Save it in a design by adding it to `SheetFunctions` with a name.  
 

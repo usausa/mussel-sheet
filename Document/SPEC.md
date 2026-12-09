@@ -91,7 +91,7 @@ Values are never inherited. Deleting shrinks rules and drops empty ones. These m
 |---|---|---|
 | `Required` | All | Not empty |
 | `Minimum`, `Maximum` | `Number`, `Date`, `Time`, and `Custom` with a `decimal`, `DateOnly` or `TimeOnly` value | Inclusive. A limit of another type is ignored |
-| `MaxLength` | Strings | Unicode characters, not UTF-16 units |
+| `MaxLength` | Strings, `Number` | Unicode characters, not UTF-16 units. In a `Number` cell, the digits of the text, leading zeros included; signs, group separators and the decimal point do not count, and the message is `SheetTexts.MaxDigits` |
 | `MaxByteLength` | Strings | ASCII and Unicode's half-width forms count 1, others 2 |
 | `CharacterRestriction` | `Text`, `Mask`, `AutoComplete` | Every character must be in the `SheetCharacterSet`. `SheetCharacters.Fullwidth` excludes ASCII and Unicode's half-width forms, `Halfwidth` allows only those, `Alphanumeric` and `Digits` are ASCII, and `None` lifts a restriction of an earlier rule. `JapaneseCharacters.Hiragana` and `Katakana` also allow `ー` and spaces, `Katakana` also `・`, and `HalfwidthKatakana` also the ASCII space. The value of an `AutoComplete` item is not checked |
 | `Mask` | `Text`, `Mask` | `9` is a digit, `A` an ASCII letter, `X` either, and `\c` the literal `c`. Other characters are separators the input may omit or replace with an ASCII symbol: for `999-9999`, `1234567` and `123 4567` store `123-4567`. An empty editor shows the mask |
@@ -201,8 +201,8 @@ Ctrl also means ⌘, and `—` leaves the key to the browser. On an input-disabl
 ## 🗾 IME
 
 - Composition can start in ready, and its first character goes to the cell.
-- During composition the sheet ignores every key, also in popups, and suggestions wait until it ends.
-- The Enter that confirms a composition does not commit. The next Enter does.
+- During composition the sheet ignores every key, also in popups, and suggestions and auto complete wait until it ends.
+- The Enter that confirms a composition does not commit. The next Enter does. A composition that fills the limit of `AutoAdvanceEnabled` does not move either.
 - The IME window appears at the active cell.
 - `ImeMode.Off` sets `inputmode="url"` on input cells. The effect depends on the browser and the IME.
 
@@ -227,11 +227,23 @@ The first input cell is active after loading, or A1 if there is none. The sheet 
 - `SkipReadOnlyMode`: `EnterAndTab` makes Enter and Tab skip input-disabled cells, `All` also arrows, `None` neither. Home, End, PageUp, PageDown, Ctrl+arrows and clicks can stop on any cell.
 - `Right`, `EnterAndTab` and `NextRow` together walk the input cells row by row and pass over rows without any.
 - `TabReturnEnabled`: after Tab moved right in a row, Enter with `Down` goes below the column where the Tabs started. Shift+Tab, a Tab to another row and any other move end this.
+- `TabStop = false`: Enter and Tab pass over the cell, with Shift too, in a selected range, in a move group, by the normal rules and by auto-advance. Arrows and clicks stop there, and it can be edited.
 - A merge moves as one cell. A move into it stops at the top left cell, and a move out of it starts at its far edge. Covered cells are never stops.
 
 **Selected range.** It comes first for Enter and Tab. They stay inside and cycle from the last cell to the first, and the selection stays. Tab goes row by row. Enter goes column by column with `Down`, row by row with `Right`, and not at all with `None`. Shift reverses. `SkipReadOnlyMode` applies. No row is added, and Tab does not leave the sheet.
 
-**Move group.** It comes next. Cells with the same `MoveGroup` work like a selected range, without Tab return. From a cell without a group, Enter and Tab pass over cells that have one. Arrows and the mouse ignore groups.
+**Move group.** It comes next. Cells with the same `MoveGroup` work like a selected range, without Tab return. `MoveGroupEndMode` of the sheet, or of the view when it sets one, says where the last cell of a group goes:
+
+- `Cycle`: back to the first cell, and no row is added. From a cell without a group, Enter and Tab pass over cells that have one.
+- `NextGroup`: to the first cell of the next group, in the order of the top left cells of the groups, row first. After the last group, the normal rules go on outside the groups, with `RowEndMode` and `LastRowEnterMode`. From a cell without a group, a move that meets a group enters it at its first cell, or at its last cell going backward. When the cell after the last group goes backward, it enters the last cell of the last group, and the cell before the first group enters the first cell of the first group, so the way back is the way forward reversed.
+
+Arrows and the mouse ignore groups.
+
+**Auto-advance.** In a `Text`, `Mask`, `AutoComplete` or `Number` cell with `AutoAdvanceEnabled`, typing in input that reaches exactly a limit commits and moves like Tab: `MaxLength` (digits for `Number`), `MaxByteLength` or a filled `Mask`, counted as the rules count them. A `Corrector` cell counts the typed text.
+
+- Only typed characters move, queued ones included. Edit (F2, double-click), a composition, a paste, Ctrl+;, Ctrl+: and the rest of an auto complete do not, and text past the limit does not.
+- Text with an error shows the message and stays, whatever the `ValidationMode`. `Wait` moves after C# accepts.
+- It follows the path of Tab, with Tab return, and adds no row. At a row end it follows `RowEndMode`, but stays in the sheet with `LeaveSheet`. Without a next cell it commits and stays. `MoveAfterReturnDirection` does not change it.
 
 **Last row.** With `LastRowEnterMode.AddRow`, Enter in an input cell adds a row when it finds no next cell by the normal rules and `RowsInserting` does not cancel. Shift+Enter and `None` add nothing. The row goes directly below the active row, with its settings and height, and Enter's move then runs again. The commit and the row are two undo steps, and undoing the row returns to the cell.
 
@@ -360,7 +372,12 @@ Popups appear below the cell, or above when there is no room. Focus stays in the
 | Esc | Closes. A second Esc cancels | Closes. A second Esc cancels |
 
 - **List.** Alt+Down and ▼ show all items, with the current one highlighted. Typing filters on value or display text in any case and width, prefix matches first, and highlights the first. With no match the popup closes.
-- **Auto complete.** For non-empty text, suggestions appear 250 ms after typing stops or a composition ends. Alt+Down shows them at once, also for empty text. Opened from a selected cell, Alt+Down and ▼ ask with an empty text, so every candidate shows whatever the cell holds, as with a list; in an edit they ask with the typed text. A newer request cancels the older one. Without `SuggestionProvider`, `Items` is filtered like a list. Nothing is highlighted at first, so Enter commits the typed text.
+- **Auto complete.** For non-empty text, suggestions appear 250 ms after typing stops or a composition ends. Alt+Down shows them at once, also for empty text. Opened from a selected cell, Alt+Down and ▼ ask with an empty text, so every candidate shows whatever the cell holds, as with a list; in an edit they ask with the typed text. A newer request cancels the older one. Without `SuggestionProvider`, `Items` is filtered like a list. Without completion nothing is highlighted at first, so Enter commits the typed text.
+- **Completion.** With `AutoCompleteEnabled`, typing with the caret at the end of an auto complete cell completes the text with the first candidate whose display text starts with it, in any case and width. The cell shows the candidate, the typed part in its case and width and the rest selected, and the candidate is highlighted. `Items` complete at once. `SuggestionProvider` completes when its answer comes and the typed text has not changed; an Enter before that commits the typed text.
+  - Enter, Tab, Left and Right in input, Ctrl+Enter and leaving the cell commit the shown text, also before the popup appears. A typed character replaces the rest.
+  - Up and Down show the rest of the highlighted candidate, or only the typed text when it does not start with it. Up past the first item shows the typed text.
+  - Backspace and Delete remove the rest and the highlight, and show the text as typed. The first Esc does the same and closes the popup, and the second cancels.
+  - No completion comes after Backspace or Delete until the next character, during a composition, for a paste, Ctrl+; or Ctrl+:, with a selection or the caret elsewhere, for empty text, or when the typed text fills the limit of `AutoAdvanceEnabled`.
 - **Calendar.** Days outside `Minimum` and `Maximum` cannot be picked. The highlight starts on the cell's date or today, or else the nearest allowed day. Buttons change the month or pick today.
 - **Marks of days.** With `DayMark`, the calendar asks C# for the marks of the 42 days of each month it shows: `Label` is the tooltip of the day, `Color` the color of its date, and `Off` fills it with `--mussel-sheet-off-bg`. Today, the picked day and days outside the month keep the color of their date, and days outside the month get only `Label`. A color is used with the limits of cell colors.
 - **Calendar in edit.** F2 and double-click show a calendar that only follows the typed date: keys edit the text and Esc cancels. Alt+Down makes it the keyboard calendar. Clicks work in both.
@@ -420,7 +437,7 @@ A read-only list gets no new elements, and the user cannot delete the rows of it
 
 ## 💾 Design
 
-- Saved: row and column counts, default sizes that differ from 24 and 100, culture name, frozen counts, heights, widths and headers set on rows and columns, rules in order, merges, `Label` values, and computations. With `includeValues`, all values.
+- Saved: row and column counts, default sizes that differ from 24 and 100, culture name, frozen counts, `MoveGroupEndMode` when not `Cycle`, heights, widths and headers set on rows and columns, rules in order, merges, `Label` values, and computations. With `includeValues`, all values.
 - Not saved: error marks, change marks, `InputText`, undo history, parameters of the view, functions not in `SheetFunctions`, with the computations using them, and computations whose cells or read cells were deleted, whose read columns have a column inserted between them, or whose rows have a gap (a row that came back between them by Undo).
 - Functions are saved by name, and `FromDesign` takes them from the same `SheetFunctions`. Names are unique across all function kinds, and adding a name again replaces it.
 - Character sets are saved by `Name`. `FromDesign` takes them from `SheetFunctions` (`AddCharacterSet`) first, then from the built-in ones.

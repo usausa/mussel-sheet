@@ -28,6 +28,8 @@ public sealed record SheetTexts
 
     public string MaxByteLength { get; init; } = "Enter {0} bytes or fewer (full-width characters count as 2).";
 
+    public string MaxDigits { get; init; } = "Enter {0} digits or fewer.";
+
     public string Pattern { get; init; } = "The value is not in the expected format.";
 
     public string Mask { get; init; } = "Enter a value in the form {0}.";

@@ -12,6 +12,8 @@ import {
     maskDisplay,
     isAllowed,
     filterItems,
+    completionOf,
+    autoCompletes,
     pageTarget,
     parseDate,
     matchDate,
@@ -25,6 +27,8 @@ import {
     findNext,
     firstInputCell,
     countBytes,
+    countDigits,
+    reachesLimit,
     clipboardCell,
     copiedCell,
     normalizeLines,
@@ -34,6 +38,8 @@ import {
     rangeOf,
     nextInRange,
     nextInGroup,
+    firstInGroup,
+    nextAcrossGroups,
     indexAt,
     menuKind,
     menuEntries,
@@ -75,6 +81,7 @@ const messages = {
     atMost: '{0} 以下で入力してください',
     maxLength: '{0} 文字以内で入力してください',
     maxByteLength: '{0} バイト以内で入力してください(全角は2バイト)',
+    maxDigits: '{0} 桁以内で入力してください',
     pattern: '入力の形式が正しくありません',
     mask: '{0} の形で入力してください',
 };
@@ -247,6 +254,24 @@ test('suggestions put prefix matches first and other matches after them', () => 
     const cities = items(['tokyo', 'Tokyo'], ['ＯＳＡＫＡ', 'ＯＳＡＫＡ']);
     assert.deepEqual(filterItems(cities, 'ｔｏｋ').map(x => x.value), ['tokyo']);
     assert.deepEqual(filterItems(cities, 'osa').map(x => x.value), ['ＯＳＡＫＡ']);
+});
+
+test('auto complete takes the first candidate whose display text starts with the typed text, in any case and width', () => {
+    const list = items(['B', 'Banana'], ['apx', 'Other'], ['A', 'apple'], ['P', 'Apricot']);
+    assert.deepEqual(completionOf(list, 'ap'), { index: 2, head: 2 });
+    assert.deepEqual(completionOf(list, 'ＡＰＲ'), { index: 3, head: 3 });
+    assert.deepEqual(completionOf(items(['T', 'Tokyo']), 'tokyo'), { index: 0, head: 5 });
+    assert.equal(completionOf(list, 'pl'), null);
+    assert.equal(completionOf(list, ''), null);
+    assert.equal(completionOf(list, ' ap'), null);
+    assert.deepEqual(completionOf(items(['x', `${String.fromCharCode(0x200e)}apple`]), 'ap'), { index: 0, head: 3 });
+});
+
+test('auto complete works only in auto complete cells and stops when AutoCompleteEnabled is false', () => {
+    assert.equal(autoCompletes({ autoComplete: true }, { kind: 'autocomplete' }), true);
+    assert.equal(autoCompletes({ autoComplete: false }, { kind: 'autocomplete' }), false);
+    assert.equal(autoCompletes({ autoComplete: true }, { kind: 'list' }), false);
+    assert.equal(autoCompletes({ autoComplete: true }, { kind: 'text' }), false);
 });
 
 test('PageUp and PageDown count by row heights', () => {
@@ -636,6 +661,89 @@ test('inside a move group, moves wrap as in a selected range', () => {
     assert.deepEqual(nextInGroup(map, '備考', 1, 3, 'col', false, true), { r: 2, c: 3 });
     assert.deepEqual(nextInGroup(map, '備考', 2, 3, 'col', false, true), { r: 1, c: 3 });
     assert.equal(nextInGroup(map, 'なし', 0, 0, 'row', false, true), null);
+});
+
+function recordSheet() {
+    return new SheetMap({
+        rows: 5,
+        columns: 3,
+        headerHeight: 24,
+        rowHeaderWidth: 40,
+        columnWidths: [100, 100, 100],
+        defaultRowHeight: 24,
+        customRowHeights: [],
+        rules: [rule('text'), rule('text', { group: 'r0' }), rule('text', { group: 'r1' }), rule('text', { group: 'r1', tabStop: false }), rule('label', { disabled: true, group: 'r0' })],
+        patterns: [[0, 0, 0], [2, 2, 0], [2, 3, 0], [1, 4, 0], [1, 1, 0]],
+        rowPatterns: [0, 3, 4, 1, 2],
+        messages,
+    });
+}
+
+test('the max length of a number counts only the digits typed, leading zeros included', () => {
+    const number = rule('number', { maxLength: 5 });
+    assert.equal(countDigits('-1,234.5'), 5);
+    assert.equal(error(number, '-1,234.5'), null);
+    assert.equal(error(number, '01234'), null);
+    assert.equal(error(number, '001234'), '5 桁以内で入力してください');
+    assert.equal(error(number, '１２３４５６'), '5 桁以内で入力してください');
+    assert.equal(error(rule('number', { maxByteLength: 2 }), '123'), null);
+});
+
+test('a cell reaches its limit exactly at the max length, the max byte length or a filled mask, and not past it', () => {
+    assert.equal(reachesLimit(rule('text', { maxLength: 3 }), 'ab'), false);
+    assert.equal(reachesLimit(rule('text', { maxLength: 3 }), 'a𠮷c'), true);
+    assert.equal(reachesLimit(rule('text', { maxLength: 3 }), 'abcd'), false);
+    assert.equal(reachesLimit(rule('text', { maxByteLength: 4 }), 'aあa'), true);
+    assert.equal(reachesLimit(rule('text', { maxByteLength: 4 }), 'aaaあ'), false);
+    assert.equal(reachesLimit(rule('text', { maxLength: 10, maxByteLength: 4 }), 'ああ'), true);
+    assert.equal(reachesLimit(rule('mask', { mask: '999-9999' }), '100-0001'), true);
+    assert.equal(reachesLimit(rule('mask', { mask: '999-9999' }), '100-000'), false);
+    assert.equal(reachesLimit(rule('number', { maxLength: 4 }), '-1,234'), true);
+    assert.equal(reachesLimit(rule('number', { maxLength: 4 }), '0123'), true);
+    assert.equal(reachesLimit(rule('number', { maxLength: 4 }), '12.345'), false);
+    assert.equal(reachesLimit(rule('text'), 'abc'), false);
+    assert.equal(reachesLimit(rule('date', { maxLength: 4 }), '1105'), false);
+    assert.equal(reachesLimit(rule('list', { maxLength: 2 }), 'ab'), false);
+});
+
+test('move groups are ordered by the top-left corner of their bounds, row first', () => {
+    const map = recordSheet();
+    assert.deepEqual(map.groupOrder, ['r0', 'r1']);
+    assert.deepEqual(groupedSheet().groupOrder, ['見出し', '備考']);
+});
+
+test('the first cell of a group follows the order of the move, and going back starts from its last cell', () => {
+    const map = recordSheet();
+    assert.deepEqual(firstInGroup(map, 'r0', 'col', false, true), { r: 1, c: 0 });
+    assert.deepEqual(firstInGroup(map, 'r0', 'row', true, true), { r: 2, c: 1 });
+    assert.deepEqual(firstInGroup(map, 'r0', 'row', true, false), { r: 2, c: 1 });
+    assert.deepEqual(firstInGroup(map, 'r1', 'row', true, true), { r: 4, c: 0 });
+    assert.deepEqual(firstInGroup(map, 'r1', 'col', true, true), { r: 3, c: 1 });
+    assert.equal(firstInGroup(map, 'なし', 'row', false, true), null);
+});
+
+test('with NextGroup the last cell of a group moves to the first cell of the next group, and back to the last cell of the previous one', () => {
+    const map = recordSheet();
+    assert.deepEqual(nextAcrossGroups(map, 'r0', 1, 0, 'col', false, true), { r: 2, c: 0 });
+    assert.deepEqual(nextAcrossGroups(map, 'r0', 2, 0, 'col', false, true), { r: 2, c: 1 });
+    assert.deepEqual(nextAcrossGroups(map, 'r0', 2, 1, 'col', false, true), { r: 3, c: 0 });
+    assert.deepEqual(nextAcrossGroups(map, 'r1', 3, 0, 'col', true, true), { r: 2, c: 1 });
+    assert.equal(nextAcrossGroups(map, 'r1', 4, 1, 'col', false, true), null);
+    assert.equal(nextAcrossGroups(map, 'r0', 1, 0, 'col', true, true), null);
+    assert.deepEqual(nextInGroup(map, 'r0', 2, 1, 'col', false, true), { r: 1, c: 0 });
+});
+
+test('a TabStop of false is passed over by moves in a range and in a group', () => {
+    const map = recordSheet();
+    assert.equal(map.isPassed(4, 1), true);
+    assert.equal(map.isPassed(4, 0), false);
+    assert.equal(nextAcrossGroups(map, 'r1', 4, 0, 'row', false, true), null);
+    assert.deepEqual(nextInGroup(map, 'r1', 4, 0, 'row', false, true), { r: 3, c: 0 });
+    const range = { top: 4, left: 0, bottom: 4, right: 2 };
+    assert.deepEqual(nextInRange(map, range, 4, 0, 'row', false, false), { r: 4, c: 2 });
+    assert.deepEqual(nextInRange(map, range, 4, 2, 'row', true, false), { r: 4, c: 0 });
+    assert.equal(nextInRange(map, range, 4, 2, 'row', false, false, false), null);
+    assert.deepEqual(findNext(map, 4, 0, 'right', false, false), { r: 4, c: 1 });
 });
 
 test('from a cell without a move group, moves pass over grouped cells as before', () => {

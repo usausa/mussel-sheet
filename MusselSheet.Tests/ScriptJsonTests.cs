@@ -87,6 +87,7 @@ public sealed class ScriptJsonTests
             true,
             "next",
             "enterTab",
+            "next",
             "stop",
             "optimistic",
             true,
@@ -97,6 +98,7 @@ public sealed class ScriptJsonTests
             false,
             false,
             true,
+            false,
             1,
             2,
             new Dictionary<string, string?> { ["F4"] = "edit" },
@@ -106,7 +108,7 @@ public sealed class ScriptJsonTests
 
         var json = SheetScriptJson.ToElement(options);
 
-        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowFill", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
+        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "groupEnd", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowFill", "autoComplete", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
         Assert.Equal(names, json.EnumerateObject().Select(static x => x.Name));
         Assert.Equal("edit", json.GetProperty("readyKeys").GetProperty("F4").GetString());
         Assert.Equal("cut", json.GetProperty("hiddenMenuItems")[0].GetString());

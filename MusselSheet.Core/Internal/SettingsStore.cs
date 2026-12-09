@@ -125,6 +125,10 @@ internal sealed class SettingsBuilder
 
     private string? moveGroup;
 
+    private bool tabStop = true;
+
+    private bool autoAdvance;
+
     private bool required;
 
     private CellBound? minimum;
@@ -211,6 +215,8 @@ internal sealed class SettingsBuilder
         Format = format,
         WrapText = multiline,
         MoveGroup = String.IsNullOrEmpty(moveGroup) ? null : moveGroup,
+        TabStop = tabStop,
+        AutoAdvanceEnabled = autoAdvance,
         Required = required,
         Minimum = minimum,
         Maximum = maximum,
@@ -242,6 +248,8 @@ internal sealed class SettingsBuilder
         format = settings.Format ?? format;
         multiline = settings.WrapText ?? multiline;
         moveGroup = settings.MoveGroup ?? moveGroup;
+        tabStop = settings.TabStop ?? tabStop;
+        autoAdvance = settings.AutoAdvanceEnabled ?? autoAdvance;
         inputHint = settings.ImeMode ?? inputHint;
         characterRestriction = settings.CharacterRestriction ?? characterRestriction;
         mask = settings.Mask ?? mask;

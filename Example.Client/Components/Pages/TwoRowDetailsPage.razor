@@ -1,0 +1,12 @@
+@page "/two-row-details"
+
+<SampleFrame Title="Two-Row Details" Page="typeof(TwoRowDetailsPage)" Log="log">
+    <Description>Each record is a <code>MoveGroup</code>, and <code>MoveGroupEndMode.NextGroup</code> moves Enter from the last cell of a record to the next record: item code, item name, quantity, unit price.</Description>
+    <ChildContent>
+        <MusselSheetView Sheet="sheet"
+                         CellCommitted="log.CellCommitted"
+                         ActiveCellChanged="log.ActiveCellChanged"
+                         SelectionChanged="log.SelectionChanged"
+                         MenuItemClicked="log.MenuItemClicked" />
+    </ChildContent>
+</SampleFrame>

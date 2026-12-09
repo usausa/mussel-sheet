@@ -78,6 +78,8 @@ internal sealed record InputRule(
     bool Multiline,
     string? Note,
     string? Group,
+    bool TabStop,
+    bool AutoAdvance,
     EditorFont? Font,
     bool Corrects);
 
@@ -208,6 +210,8 @@ internal static class SheetMapBuilder
         settings.WrapText,
         settings.InputMessage,
         settings.MoveGroup,
+        settings.TabStop,
+        settings.AutoAdvanceEnabled,
         FontOf(settings.Style),
         settings.Corrector is not null);
 
@@ -239,6 +243,7 @@ internal static class SheetMapBuilder
         ["atMost"] = context.Texts.AtMost,
         ["maxLength"] = context.Texts.MaxLength,
         ["maxByteLength"] = context.Texts.MaxByteLength,
+        ["maxDigits"] = context.Texts.MaxDigits,
         ["pattern"] = context.Texts.Pattern,
         ["mask"] = context.Texts.Mask,
         ["canceled"] = context.Texts.Canceled,

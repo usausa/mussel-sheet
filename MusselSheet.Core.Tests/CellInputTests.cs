@@ -216,6 +216,20 @@ public sealed class CellInputTests
     }
 
     [Fact]
+    public void TheMaxLengthOfANumberCountsOnlyTheDigits()
+    {
+        var settings = Settings(CellKind.Number) with { MaxLength = 5 };
+
+        Assert.Null(CellInput.Check("-1,234.5", settings, Context, out var value, out _));
+        Assert.Equal(-1234.5m, value);
+        Assert.Null(CellInput.Check("01234", settings, Context, out _, out _));
+        Assert.Equal("5 桁以内で入力してください", CellInput.Check("001234", settings, Context, out _, out _));
+        Assert.Equal("5 桁以内で入力してください", CellInput.Validate(123456m, "123456", settings, Context));
+        Assert.Null(CellInput.Validate(123456m, "123456", Settings(CellKind.Number) with { MaxByteLength = 5 }, Context));
+        Assert.Null(CellInput.Validate("12345", "12345", Settings(CellKind.Text) with { MaxLength = 5 }, Context));
+    }
+
+    [Fact]
     public void ARangeMessageLeavesOutALimitOfAnotherType()
     {
         var date = Settings(CellKind.Date) with { Minimum = 0, Maximum = new DateOnly(2026, 12, 31) };
