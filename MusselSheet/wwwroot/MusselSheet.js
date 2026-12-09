@@ -87,6 +87,8 @@ const EXTEND_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
 
 const AUTO_SCROLL_MS = 50;
 
+const CLIPBOARD_WRITE_EVENT = 'mussel-sheet-clipboard-write';
+
 // Makes Excel paste the cell as text so leading zeros survive; must match C# ClipboardFormat
 const TEXT_CELL = '<td class="istext" style=\'mso-number-format:"\\@"\'>';
 
@@ -1793,6 +1795,7 @@ class SheetController {
         this.listen(this.sink, 'cut', e => this.onCut(e));
         this.listen(window, 'copy', e => this.onPageCopy(e), true);
         this.listen(window, 'cut', e => this.onPageCopy(e), true);
+        this.listen(window, CLIPBOARD_WRITE_EVENT, e => this.onPageCopy(e), true);
         this.listen(this.sink, 'paste', e => this.onPaste(e));
         this.listen(this.viewport, 'mousedown', e => this.onMouseDown(e));
         this.listen(this.viewport, 'dblclick', e => this.onDoubleClick(e));
@@ -5072,7 +5075,13 @@ class SheetController {
             return;
         }
 
+        this.sink.dispatchEvent(new Event(CLIPBOARD_WRITE_EVENT, { bubbles: true }));
+        if (cut) {
+            this.clearCopy();
+        }
+
         const range = this.selectionRange();
+        const copied = this.fillSource();
         const action = cut ? this.cutAction() : null;
         let written;
         if (this.hasRange()) {
@@ -5082,7 +5091,11 @@ class SheetController {
             written = this.writeClipboard((cut ? this.readText(this.row, this.col) : this.editText(this.row, this.col)).then(text => ({ text: copiedCell(text) })), false);
         }
 
-        this.cutWhenWritten(written, action);
+        if (cut) {
+            this.cutWhenWritten(written, action);
+        } else {
+            this.outlineWhenWritten(written, copied);
+        }
     }
 
     // Reading the clipboard needs permission; when it cannot be read, the user is told to press Ctrl+V

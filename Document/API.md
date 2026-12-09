@@ -40,7 +40,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `CellCommitting` | `CellCommittingEventArgs` | Before a value is stored; can change `Value` and `Error`, or `Cancel` |
 | `CellCommitted` | `CellCommittedEventArgs` | After a value is stored, with `OldValue` and `Reason` |
 | `RowsInserting`, `RowsDeleting`, `ColumnsInserting`, `ColumnsDeleting` | `Sheet…EventArgs` | Before the user changes the structure; `Cancel` stops it |
-| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it. `OverflowRows` of a paste counts the rows past the last row, and `AddRows` adds them below it first. `Toggled` of a fill tells that Ctrl or Alt swapped copy and series, and `Values` gives the values of `Target` instead of the series |
+| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it. `OverflowRows` of a paste counts all the rows past the last row, and `AddRows` adds them below it first, up to 10,000; set it by `OverflowRows` to allow fewer. `Toggled` of a fill tells that Ctrl or Alt swapped copy and series, and `Values` gives the values of `Target` instead of the series |
 | `ActiveCellChanged`, `SelectionChanged` | `CellAddress`, `CellRange` | The active cell and the selection |
 | `MenuItemClicked` | `SheetMenuItemClickedEventArgs` | An item registered in `MusselSheetOptions.Menu` |
 
@@ -233,7 +233,7 @@ These are for the sheet only. Set them on `.mussel-sheet` or on a `class` given 
 | `--mussel-sheet-selection-bg`, `--mussel-sheet-selection-border`, `--mussel-sheet-inactive-selection-bg`, `--mussel-sheet-fill-range-color`, `--mussel-sheet-copy-color` | The selected range with focus, the fill of the selection without focus, the range being filled, and the moving line around copied cells (the active color by default) |
 | `--mussel-sheet-check-size`, `--mussel-sheet-check-color`, `--mussel-sheet-check-border` | Checkboxes |
 | `--mussel-sheet-freeze-color`, `--mussel-sheet-changed-color` | The line of frozen rows and columns, and the mark of `ShowChanges` |
-| `--mussel-sheet-focus-bg`, `--mussel-sheet-popup-shadow` | The highlighted item of a popup, and the shadow of popups |
+| `--mussel-sheet-focus-bg`, `--mussel-sheet-hover-bg`, `--mussel-sheet-popup-shadow` | The highlighted item of a popup, the see-through color laid over what the mouse is on in the calendar, and the shadow of popups |
 | `--mussel-sheet-sunday-color`, `--mussel-sheet-saturday-color`, `--mussel-sheet-off-bg` | Weekends of the calendar, and days off of `DayMark` |
 | `--mussel-sheet-note-bg`, `--mussel-sheet-note-color`, `--mussel-sheet-note-border` | The note of `InputMessage` |
 | `--mussel-sheet-sticky-top` | Where the column headers stop when the page scrolls a sheet without `Height`. Under a fixed page header, set its height here and as `scroll-padding-top` of `html` |
@@ -245,7 +245,7 @@ These are for the sheet only. Set them on `.mussel-sheet` or on a `class` given 
 | Render mode | Needs an interactive render mode (Server, WebAssembly or Auto). Static rendering only shows the values |
 | Content Security Policy | `style-src` needs `'unsafe-inline'`: the layout is written in `style` attributes and a `<style>` element, and the cells lose their size without it. `script-src 'self'` is enough for the script |
 | Size | Tested up to 10,000 rows x 50 columns with a fixed `Width` and `Height`. With `auto`, every row and column is drawn |
-| Paste | Up to 16 MiB of text in UTF-8. A longer text pastes nothing, and a longer edit is not committed |
+| Paste | Up to 16 MiB of text in UTF-8. A longer text pastes nothing, and a longer edit is not committed. `AddRows` adds up to 10,000 rows in one paste, and the rest are cut with a message |
 | Suggestions | The first 50 candidates of `SuggestionProvider`, which is not asked for text over 4,096 UTF-16 units |
 | Focus | Focus moving out of the sheet commits the edit, so a button calling `CommitEditAsync` or `CancelEditAsync` must keep the focus (`@onmousedown:preventDefault`) |
 | Paste from the context menu | Uses the browser's clipboard permission. When it is refused, a message asks for Ctrl+V |

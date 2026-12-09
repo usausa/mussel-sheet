@@ -122,19 +122,23 @@ public sealed partial class MusselSheetView
         await HandleAsync(Pasting, pasting).ConfigureAwait(true);
         if (pasting.Cancel || (Relocate(pasteRows, pasteColumns) is not { } moved))
         {
-            await SyncMapAsync().ConfigureAwait(true);
-            var kept = Relocate(selectedRows, selectedColumns) ?? selection;
-            return new PasteResult(kept.Top, kept.Left, kept.Bottom, kept.Right, null);
+            return await KeepSelectionAsync(selectedRows, selectedColumns, selection).ConfigureAwait(true);
         }
 
         range = moved;
         if (pasting.AddRows && (cutRows > 0) && (range.Bottom == Sheet.RowCount - 1))
         {
             var (rows, columns) = (RowsOf(range), ColumnsOf(range));
-            var after = new CellRange(range.Top, range.Left, range.Bottom + cutRows, range.Right);
-            if ((await AddPastedRowsAsync(selection, after, cutRows).ConfigureAwait(true) is { } added) && (Relocate([.. rows, .. added], columns) is { } grown))
+            var added = await AddPastedRowsAsync(rows, columns, selectedRows, selectedColumns, Math.Min(cutRows, MaxPasteAddedRows)).ConfigureAwait(true);
+            if (Relocate(rows, columns) is not { } found)
             {
-                (range, cutRows) = (grown, 0);
+                return await KeepSelectionAsync(selectedRows, selectedColumns, selection).ConfigureAwait(true);
+            }
+
+            range = found;
+            if ((added is not null) && (Relocate([.. rows, .. added], columns) is { } grown))
+            {
+                (range, cutRows) = (grown, cutRows - added.Count);
             }
         }
 
@@ -152,16 +156,25 @@ public sealed partial class MusselSheetView
         return new PasteResult(range.Top, range.Left, range.Bottom, range.Right, PasteMessage(marked, rejected, cutRows, cutColumns));
     }
 
-    private async Task<IReadOnlyList<SheetRow>?> AddPastedRowsAsync(CellRange before, CellRange after, int count)
+    private async Task<PasteResult> KeepSelectionAsync(SheetRow[] rows, SheetColumn[] columns, CellRange selection)
     {
-        var anchor = Sheet.Rows[Sheet.RowCount - 1];
+        await SyncMapAsync().ConfigureAwait(true);
+        var kept = Relocate(rows, columns) ?? selection;
+        return new PasteResult(kept.Top, kept.Left, kept.Bottom, kept.Right, null);
+    }
+
+    private async Task<IReadOnlyList<SheetRow>?> AddPastedRowsAsync(SheetRow[] rows, SheetColumn[] columns, SheetRow[] selectedRows, SheetColumn[] selectedColumns, int count)
+    {
         var inserting = new SheetRowsInsertingEventArgs(Sheet, Sheet.RowCount, count);
         await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
-        if (inserting.Cancel || !Sheet.Contains(anchor) || (anchor.Index != Sheet.RowCount - 1))
+        if (inserting.Cancel || (Relocate(rows, columns) is not { } range) || (range.Bottom != Sheet.RowCount - 1))
         {
             return null;
         }
 
+        var anchor = rows[^1];
+        var before = Relocate(selectedRows, selectedColumns) ?? range;
+        var after = new CellRange(range.Top, range.Left, range.Bottom + count, range.Right);
         var entry = new RowsEdited(true, anchor, Sheet.CreateRows(count, anchor.Height), anchor.Index + 1, false, before, after);
         if (PutBack(entry, after) is null)
         {

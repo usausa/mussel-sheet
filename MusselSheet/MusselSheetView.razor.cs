@@ -20,6 +20,8 @@ public sealed partial class MusselSheetView : IAsyncDisposable
 
     private const long MaxPasteBytes = 16 * 1024 * 1024;
 
+    private const int MaxPasteAddedRows = 10000;
+
     private static int instanceCount;
 
     private readonly AxisLayout rowLayout = new();

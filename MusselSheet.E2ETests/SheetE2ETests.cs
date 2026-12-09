@@ -321,6 +321,25 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell(0, 1)).ToHaveTextAsync("at 14:25");
     }
 
+    [Fact]
+    public async Task CtrlSpaceWhileTypingIsLeftToTheBrowser()
+    {
+        var sample = await OpenAsync("form", "server");
+        await sample.Page.EvaluateAsync("() => { window.keys = []; window.addEventListener('keydown', e => { if (e.ctrlKey && (e.key === ' ')) { window.keys.push(e.defaultPrevented); } }); }");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("7");
+        await sample.Keyboard.PressAsync("Control+Space");
+        await sample.Keyboard.PressAsync("F2");
+        await sample.Keyboard.PressAsync("Control+Space");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B4");
+        await sample.Keyboard.PressAsync("Enter");
+
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("7");
+        bool[] prevented = [false, false];
+        Assert.Equal(prevented, await sample.Page.EvaluateAsync<bool[]>("() => window.keys"));
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task ShiftSpaceAndCtrlSpaceSelectTheRowsAndColumnsOfTheSelectionAndKeepTheActiveCell(string mode)
@@ -475,6 +494,97 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         Assert.Equal(["2px 0px 2px 2px", "2px 2px 2px 0px"], edges.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task AMenuCopyThroughTheAsyncClipboardIsOutlinedAndAMenuCutEndsTheOutline()
+    {
+        var sample = await OpenAsync("form", "server");
+        await sample.FakeAsyncClipboardAsync();
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Shift+ArrowRight");
+        await sample.Keyboard.PressAsync("Shift+F10");
+        await sample.MenuItem("copy").ClickAsync();
+        await sample.WaitForClipboardAsync("2\t128000\r\n5\t2400\r\n");
+        await Expect(outline).ToHaveCountAsync(1);
+        var box = (await outline.BoundingBoxAsync())!;
+        var first = (await sample.Cell(3, 1).BoundingBoxAsync())!;
+        var last = (await sample.Cell(4, 2).BoundingBoxAsync())!;
+        Assert.Equal(first.X, box.X, 2d);
+        Assert.Equal(first.Y, box.Y, 2d);
+        Assert.Equal(last.X + last.Width, box.X + box.Width, 2d);
+        Assert.Equal(last.Y + last.Height, box.Y + box.Height, 2d);
+
+        await SamplePage.RightClickAsync(sample.Cell(5, 1));
+        await sample.MenuItem("copy").ClickAsync();
+        await sample.WaitForClipboardAsync("2");
+        await Expect(outline).ToHaveCountAsync(1);
+        box = (await outline.BoundingBoxAsync())!;
+        first = (await sample.Cell(5, 1).BoundingBoxAsync())!;
+        Assert.Equal(first.Y, box.Y, 2d);
+        Assert.Equal(first.Height, box.Height, 2d);
+
+        await sample.Page.EvaluateAsync("() => { window.fakeClipboard.denyWrite = true; }");
+        await SamplePage.RightClickAsync(sample.Cell(4, 1));
+        await sample.MenuItem("cut").ClickAsync();
+        await Expect(outline).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+        await Expect(sample.Cell(4, 1)).ToHaveTextAsync("5");
+
+        await sample.DispatchClipboardAsync("copy", null);
+        await Expect(outline).ToHaveCountAsync(1);
+        await SamplePage.RightClickAsync(sample.Cell(5, 1));
+        await sample.MenuItem("copy").ClickAsync();
+        await Expect(outline).ToHaveCountAsync(0);
+        Assert.Equal("2", await sample.Page.EvaluateAsync<string>("() => window.fakeClipboard.text"));
+    }
+
+    [Fact]
+    public async Task AMenuCopyOrCutThroughTheAsyncClipboardEndsTheOutlineOfAnotherSheet()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.FakeAsyncClipboardAsync();
+        var outline = sample.Page.Locator(".mussel-sheet .mussel-sheet-copy-range:not([hidden])");
+        var other = sample.Page.Locator(".script-harness .mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(1, 1).ClickAsync();
+        await sample.AttachScriptAsync(5, ["text", "text"]);
+        await sample.Page.EvaluateAsync("() => document.querySelector('.mussel-sheet .mussel-sheet-sink').dispatchEvent(new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }))");
+        await Expect(outline).ToHaveCountAsync(1);
+
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                const { controller, answer } = window.script;
+                controller.moveTo(1, 0);
+                controller.menuCopy(false);
+                answer('GetEditTextAsync', 'copied');
+            }
+            """);
+        await sample.WaitForClipboardAsync("copied");
+        await Expect(other).ToHaveCountAsync(1);
+        await Expect(outline).ToHaveCountAsync(0);
+
+        await sample.Keyboard.PressAsync("Shift+F10");
+        await sample.Page.Locator(".mussel-sheet .mussel-sheet-menu-item[data-action='copy']").ClickAsync();
+        await Expect(outline).ToHaveCountAsync(1);
+        await Expect(other).ToHaveCountAsync(0);
+
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                const { controller, answer } = window.script;
+                controller.moveTo(2, 0);
+                controller.menuCopy(true);
+                answer('GetEditTextAsync', 'cut');
+            }
+            """);
+        await sample.WaitForClipboardAsync("cut");
+        await Expect(outline).ToHaveCountAsync(0);
+        await Expect(other).ToHaveCountAsync(0);
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task TheCalendarMarksHolidaysAndDaysOffFromDayMark(string mode)
@@ -505,6 +615,42 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(Day("2027-01-01")).ToHaveAttributeAsync("title", "元日");
         await Expect(Day("2027-01-01")).Not.ToHaveClassAsync(new Regex("mussel-sheet-off"));
         Assert.Equal(string.Empty, await Day("2027-01-01").EvaluateAsync<string>("element => element.style.color"));
+    }
+
+    [Fact]
+    public async Task AHoveredDayOfTheCalendarStandsApartFromDaysOffInBothThemes()
+    {
+        var sample = await OpenAsync("japanese-form", "server");
+        var popup = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open");
+        ILocator Day(string date) => popup.Locator($".mussel-sheet-cal-day[data-date='{date}']");
+        Task<string> FillAsync(string date) =>
+            Day(date).EvaluateAsync<string>("element => { const style = getComputedStyle(element); return `${style.backgroundColor} ${style.backgroundImage}`; }");
+        async Task<string[]> FillsAsync()
+        {
+            var fills = new List<string>();
+            foreach (var date in (string[])["2026-11-04", "2026-11-07"])
+            {
+                await popup.Locator(".mussel-sheet-cal-wd").First.HoverAsync().ConfigureAwait(true);
+                fills.Add(await FillAsync(date).ConfigureAwait(true));
+                await Day(date).HoverAsync().ConfigureAwait(true);
+                fills.Add(await FillAsync(date).ConfigureAwait(true));
+            }
+
+            return [.. fills];
+        }
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("2026/11/23");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Alt+ArrowDown");
+        await Expect(Day("2026-11-07")).ToHaveClassAsync(new Regex("mussel-sheet-off"));
+        var light = await FillsAsync();
+        await sample.Page.EvaluateAsync("() => document.body.classList.add('mussel-dark')");
+        var dark = await FillsAsync();
+
+        Assert.Equal(4, light.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(4, dark.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Theory]

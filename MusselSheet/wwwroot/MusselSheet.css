@@ -32,6 +32,7 @@
     --mussel-sheet-check-border: #6e7781;
     --mussel-sheet-popup-shadow: 0 4px 14px rgb(0 0 0 / 16%);
     --mussel-sheet-focus-bg: #e8f0fe;
+    --mussel-sheet-hover-bg: rgb(60 64 67 / 8%);
     --mussel-sheet-sunday-color: #cf222e;
     --mussel-sheet-saturday-color: #1a73e8;
     --mussel-sheet-off-bg: #f8f9fa;
@@ -71,6 +72,7 @@
     --mussel-sheet-check-border: #8e8c86;
     --mussel-sheet-popup-shadow: 0 4px 14px rgb(0 0 0 / 50%);
     --mussel-sheet-focus-bg: rgb(110 168 254 / 16%);
+    --mussel-sheet-hover-bg: rgb(240 239 236 / 8%);
     --mussel-sheet-sunday-color: #f2495c;
     --mussel-sheet-saturday-color: #6ea8fe;
     --mussel-sheet-off-bg: #262624;
@@ -739,7 +741,7 @@
 
 .mussel-sheet-cal-head button:hover,
 .mussel-sheet-cal-foot button:hover {
-    background: var(--mussel-sheet-header-bg);
+    background: var(--mussel-sheet-hover-bg);
 }
 
 .mussel-sheet-cal-grid {
@@ -765,7 +767,7 @@
 }
 
 .mussel-sheet-cal-day:hover {
-    background: var(--mussel-sheet-header-bg);
+    background-image: linear-gradient(var(--mussel-sheet-hover-bg), var(--mussel-sheet-hover-bg));
 }
 
 .mussel-sheet-cal-wd.mussel-sheet-sun,

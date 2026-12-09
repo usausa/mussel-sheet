@@ -232,6 +232,83 @@ public sealed class RangeTests : BunitContext
     }
 
     [Fact]
+    public async Task APasteAddsAtMostTenThousandRowsAndCutsTheRest()
+    {
+        var sheet = NumberSheet(1, 1);
+        var pasting = new List<SheetPastingEventArgs>();
+        var inserting = new List<SheetRowsInsertingEventArgs>();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.Height, "300px")
+            .Add(x => x.RowsInserting, inserting.Add)
+            .Add(x => x.Pasting, x =>
+            {
+                pasting.Add(x);
+                x.AddRows = true;
+            }));
+
+        var result = await Paste(cut, CellRange.Cell(0, 0), String.Concat(Enumerable.Range(1, 10003).Select(static x => $"{x}\r\n")));
+
+        Assert.Equal(10002, Assert.Single(pasting).OverflowRows);
+        Assert.Equal(10000, Assert.Single(inserting).Count);
+        Assert.Equal(new PasteResult(0, 0, 10000, 0, "シートからはみ出した分(2 行)は貼り付けませんでした"), result);
+        Assert.Equal(10001, sheet.RowCount);
+        Assert.Equal(10001m, sheet.GetValue(10000, 0));
+    }
+
+    [Fact]
+    public async Task APasteWhoseRowsTheInsertingHandlerDeletesOrSplitsChangesNothing()
+    {
+        var deleted = await PasteAfterInsertingAsync(static x => x.Sheet.DeleteRows(x.Sheet.RowCount - 1, 1));
+        var split = await PasteAfterInsertingAsync(static x => x.Sheet.InsertRows(2, 1));
+
+        Assert.Equal((2, new PasteResult(1, 0, 1, 0, null)), (deleted.Rows, deleted.Result));
+        Assert.All(deleted.Values, Assert.Null);
+        Assert.Equal((4, new PasteResult(1, 0, 1, 0, null)), (split.Rows, split.Result));
+        Assert.All(split.Values, Assert.Null);
+    }
+
+    [Fact]
+    public async Task APasteFollowsRowsTheInsertingHandlerInsertsAboveItAndUndoSelectsWhereTheyWent()
+    {
+        var sheet = NumberSheet(2, 1);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.RowsInserting, static x => x.Sheet.InsertRows(0, 1))
+            .Add(x => x.Pasting, static x => x.AddRows = true));
+
+        var result = await Paste(cut, CellRange.Cell(1, 0), "1\r\n2\r\n3\r\n");
+
+        Assert.Equal(new PasteResult(2, 0, 4, 0, null), result);
+        object?[] pasted = [null, null, 1m, 2m, 3m];
+        Assert.Equal(pasted, Values(sheet));
+        int[] area = [2, 0, 4, 0];
+        int[] before = [2, 0, 2, 0];
+        Assert.Equal(area, await Undo(cut));
+        Assert.Equal(before, await Undo(cut));
+        Assert.Equal(3, sheet.RowCount);
+        Assert.Equal(area, await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true)));
+    }
+
+    [Fact]
+    public async Task APasteWhoseInsertingHandlerReplacesTheSheetChangesNothing()
+    {
+        var sheet = NumberSheet(2, 1);
+        var other = NumberSheet(3, 1);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.Pasting, static x => x.AddRows = true));
+        cut.Render(p => p.Add(x => x.RowsInserting, _ => cut.Render(q => q.Add(x => x.Sheet, other))));
+
+        await Paste(cut, CellRange.Cell(1, 0), "1\r\n2\r\n3\r\n");
+
+        Assert.Equal((2, 3), (sheet.RowCount, other.RowCount));
+        Assert.All(Values(sheet), Assert.Null);
+        Assert.All(Values(other), Assert.Null);
+        Assert.False(cut.Instance.CanUndo);
+    }
+
+    [Fact]
     public async Task PasteRangeReadsTheStreamFromScript()
     {
         var sheet = NumberSheet(1, 2);
@@ -373,6 +450,18 @@ public sealed class RangeTests : BunitContext
 
         var result = await Paste(cut, CellRange.Cell(1, 0), "1\r\n2\r\n3\r\n").ConfigureAwait(true);
         return (sheet.RowCount, result.Message);
+    }
+
+    private async Task<(int Rows, PasteResult Result, object?[] Values)> PasteAfterInsertingAsync(Action<SheetRowsInsertingEventArgs> inserting)
+    {
+        var sheet = NumberSheet(3, 1);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.RowsInserting, inserting)
+            .Add(x => x.Pasting, static x => x.AddRows = true));
+
+        var result = await Paste(cut, CellRange.Cell(1, 0), "1\r\n2\r\n3\r\n4\r\n").ConfigureAwait(true);
+        return (sheet.RowCount, result, [.. Values(sheet)]);
     }
 
     private static Sheet NumberSheet(int rows, int columns)
