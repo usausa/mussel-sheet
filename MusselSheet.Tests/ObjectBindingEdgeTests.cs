@@ -264,7 +264,7 @@ public sealed class ObjectBindingEdgeTests : BunitContext
         });
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var bridge = new SheetScriptBridge(cut.Instance);
-        await cut.InvokeAsync(() => bridge.CommitAsync(0, 1, "typed", true, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(0, 1, "typed", true, false, null, cut.Instance.SheetGeneration));
         Assert.True(cut.Instance.CanUndo);
 
         await cut.InvokeAsync(() => rows!.Column("B", static y => y.Note));
@@ -814,7 +814,7 @@ public sealed class ObjectBindingEdgeTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.CellCommitted, e => addresses.Add(e.Address)));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "5", false, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "5", false, false, null, cut.Instance.SheetGeneration));
         var undone = await cut.InvokeAsync(() => bridge.UndoFromScriptAsync(false, cut.Instance.SheetGeneration));
 
         Assert.Equal([new CellAddress(2, 0), new CellAddress(3, 0)], addresses);
@@ -830,7 +830,7 @@ public sealed class ObjectBindingEdgeTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "-1", false, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "-1", false, false, null, cut.Instance.SheetGeneration));
         await cut.InvokeAsync(cut.Instance.UndoAsync);
 
         Assert.Equal([5m, 9m], target.Lines.Select(static x => x.Quantity));
@@ -891,7 +891,7 @@ public sealed class ObjectBindingEdgeTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        await cut.InvokeAsync(() => bridge.CommitAsync(2, 0, "500", false, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(2, 0, "500", false, false, null, cut.Instance.SheetGeneration));
         await cut.InvokeAsync(cut.Instance.UndoAsync);
 
         Assert.Equal([500m, 5m, 7m], target.Lines.Select(static x => x.Quantity));

@@ -1801,7 +1801,6 @@ class SheetController {
         this.listen(this.viewport, 'dblclick', e => this.onDoubleClick(e));
         this.listen(this.viewport, 'scroll', () => this.onScroll(), { passive: true });
         this.listen(this.popup, 'mousedown', e => this.onPopupMouseDown(e));
-        this.listen(this.popup, 'mouseover', e => this.onPopupMouseOver(e));
         this.listen(this.viewport, 'contextmenu', e => this.onContextMenu(e));
         this.listen(this.menu, 'mousedown', e => e.preventDefault());
         this.listen(this.menu, 'click', e => this.onMenuClick(e));
@@ -2136,7 +2135,7 @@ class SheetController {
             return;
         }
 
-        this.commit(() => this.tabMove(false));
+        this.commit(() => this.tabMove(false), false, true);
     }
 
     onEditorInput(e, typed = false) {
@@ -2341,7 +2340,7 @@ class SheetController {
 
         const data = (cut ? this.readText(this.row, this.col) : this.editText(this.row, this.col))
             .then(text => ({ text: copiedCell(text), html: this.htmlOf([[text]], range) }));
-        return this.writeClipboard(cut ? data : data.catch(() => ({ text: '', html: '' })), true);
+        return this.writeClipboard(cut ? data : data.catch(() => ({ text: '', html: '' })));
     }
 
     // Rows outside the rendered window are read from C#, and so is every row while a change is on its way if the async clipboard can wait
@@ -2354,7 +2353,7 @@ class SheetController {
             return Promise.resolve(true);
         }
 
-        return this.writeClipboard(cut ? this.readRange(range) : this.rangeText(range), true);
+        return this.writeClipboard(cut ? this.readRange(range) : this.rangeText(range));
     }
 
     htmlOf(values, range) {
@@ -2397,12 +2396,12 @@ class SheetController {
     }
 
     // Promises go into ClipboardItem so the write starts within the gesture; without it, only plain text
-    writeClipboard(data, html) {
+    writeClipboard(data) {
         if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-            const item = { 'text/plain': data.then(d => new Blob([d.text], { type: 'text/plain' })) };
-            if (html) {
-                item['text/html'] = data.then(d => new Blob([d.html], { type: 'text/html' }));
-            }
+            const item = {
+                'text/plain': data.then(d => new Blob([d.text], { type: 'text/plain' })),
+                'text/html': data.then(d => new Blob([d.html], { type: 'text/html' })),
+            };
             for (const blob of Object.values(item)) {
                 blob.catch(() => { });
             }
@@ -3805,7 +3804,7 @@ class SheetController {
     }
 
     // Checks in JS, then moves and sends without waiting, or waits for C# if set; forceOptimistic is for leaving
-    async commit(moveAction, forceOptimistic = false) {
+    async commit(moveAction, forceOptimistic = false, advance = false) {
         const row = this.row;
         const col = this.col;
         const text = this.sink.value;
@@ -3827,7 +3826,7 @@ class SheetController {
             // Send the commit before moving, so a move that adds a row is recorded after it
             this.finishEdit();
             const [inline, data] = textArgs(text);
-            this.sendChange('CommitAsync', row, col, inline, true, data, this.generation);
+            this.sendChange('CommitAsync', row, col, inline, true, false, data, this.generation);
             moveAction?.();
             return;
         }
@@ -3840,7 +3839,7 @@ class SheetController {
         let response;
         try {
             const [inline, data] = textArgs(text);
-            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, data, this.generation));
+            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, advance, data, this.generation));
         } catch {
             response = { ok: false, error: this.map.messages.canceled, stored: false };
         }
@@ -3855,7 +3854,7 @@ class SheetController {
             return;
         }
 
-        if (response.ok || response.stored || rule.policy === 'revert') {
+        if (response.ok || response.stored || ((rule.policy === 'revert') && !advance)) {
             this.finishEdit();
             if (!this.goneWhileWaiting) {
                 moveAction?.();
@@ -4610,13 +4609,6 @@ class SheetController {
         }
     }
 
-    onPopupMouseOver(e) {
-        const item = e.target.closest('.mussel-sheet-item');
-        if (item) {
-            this.highlight(Number(item.dataset.i));
-        }
-    }
-
     // ---- Custom editor ----
 
     canOpenCustom(rule) {
@@ -5086,9 +5078,10 @@ class SheetController {
         let written;
         if (this.hasRange()) {
             const values = this.renderedValues(range);
-            written = this.writeClipboard(values ? Promise.resolve({ text: toTsv(values), html: this.htmlOf(values, range) }) : (cut ? this.readRange(range) : this.rangeText(range)), true);
+            written = this.writeClipboard(values ? Promise.resolve({ text: toTsv(values), html: this.htmlOf(values, range) }) : (cut ? this.readRange(range) : this.rangeText(range)));
         } else {
-            written = this.writeClipboard((cut ? this.readText(this.row, this.col) : this.editText(this.row, this.col)).then(text => ({ text: copiedCell(text) })), false);
+            const cell = { top: this.row, left: this.col };
+            written = this.writeClipboard((cut ? this.readText(this.row, this.col) : this.editText(this.row, this.col)).then(text => ({ text: copiedCell(text), html: this.htmlOf([[text]], cell) })));
         }
 
         if (cut) {

@@ -4,8 +4,8 @@ using MusselSheet.Internal;
 
 public sealed partial class MusselSheetView
 {
-    internal Task<CommitResult> CommitAsync(int row, int column, string text, bool optimistic) =>
-        CommitCoreAsync(row, column, text, optimistic, CellChangeReason.Input);
+    internal Task<CommitResult> CommitAsync(int row, int column, string text, bool optimistic, bool advance = false) =>
+        CommitCoreAsync(row, column, text, optimistic, CellChangeReason.Input, advance);
 
     // Delete clears without validation, same as Excel
     internal Task<CommitResult> ClearAsync(int row, int column) =>
@@ -57,7 +57,7 @@ public sealed partial class MusselSheetView
         }
     }
 
-    private Task<CommitResult> CommitCoreAsync(int row, int column, string text, bool optimistic, CellChangeReason reason)
+    private Task<CommitResult> CommitCoreAsync(int row, int column, string text, bool optimistic, CellChangeReason reason, bool advance = false)
     {
         if (!IsEditable(row, column))
         {
@@ -65,7 +65,7 @@ public sealed partial class MusselSheetView
         }
 
         var draft = reason is CellChangeReason.ClearContents or CellChangeReason.Cut ? CommitDraft.Clear : Draft(row, column, text);
-        return ApplyAsync(row, column, draft, optimistic, reason);
+        return ApplyAsync(row, column, draft, optimistic, reason, null, advance);
     }
 
     private CommitDraft Draft(int row, int column, string text)
@@ -149,7 +149,7 @@ public sealed partial class MusselSheetView
     }
 
     // optimistic: the user has left the cell, so a Stay error is stored with a mark; batch makes one undo step
-    private async Task<CommitResult> ApplyAsync(int row, int column, CommitDraft draft, bool optimistic, CellChangeReason reason, List<CellChange>? batch = null)
+    private async Task<CommitResult> ApplyAsync(int row, int column, CommitDraft draft, bool optimistic, CellChangeReason reason, List<CellChange>? batch = null, bool advance = false)
     {
         var (sheetRow, sheetColumn) = (Sheet.Rows[row], Sheet.Columns[column]);
         var (value, error) = (draft.Value, draft.Error);
@@ -179,7 +179,7 @@ public sealed partial class MusselSheetView
 
         value = committing.Value;
         error = committing.Error;
-        var policy = settings.ValidationMode ?? ValidationMode;
+        var policy = advance ? SheetValidationMode.Stay : settings.ValidationMode ?? ValidationMode;
         if ((error is not null) && ((policy == SheetValidationMode.Revert) || ((policy == SheetValidationMode.Stay) && !optimistic)))
         {
             return new CommitResult(false, error, false);

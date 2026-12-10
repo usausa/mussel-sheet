@@ -256,6 +256,22 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     }
 
     [Fact]
+    public async Task MenuCopyOfOneCellWritesTheSameTableAsTheKeys()
+    {
+        var sample = await OpenAsync("cell-kinds", "server");
+        await sample.FakeAsyncClipboardAsync();
+        await sample.Cell(17, 1).ClickAsync();
+        var keys = await sample.DispatchCopyHtmlAsync();
+
+        await SamplePage.RightClickAsync(sample.Cell(17, 1));
+        await sample.MenuItem("copy").ClickAsync();
+        await sample.WaitForClipboardAsync("\"First line\nThe second line is long and wraps to the width of the cell\"");
+
+        Assert.Contains("class=\"istext\"", keys, StringComparison.Ordinal);
+        Assert.Equal(keys, await sample.ClipboardHtmlAsync());
+    }
+
+    [Fact]
     public async Task ALongPasteIntoOneCellReachesTheServer()
     {
         var sample = await OpenAsync("cell-kinds", "server");
@@ -2268,7 +2284,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await cell.ClickAsync();
         await sample.Page.Locator(".mussel-sheet-drop").ClickAsync();
         await items.Nth(0).HoverAsync();
-        await Expect(focused).ToHaveTextAsync("General affairs");
+        await Expect(focused).ToHaveTextAsync("Development");
         await items.Nth(0).ClickAsync();
         await Expect(cell).ToHaveTextAsync("General affairs");
 
@@ -2502,6 +2518,30 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.TypeAsync("ク");
         await sample.Keyboard.PressAsync("ArrowRight");
         await Expect(sample.Cell(11, 0)).ToHaveTextAsync("クリアファイル");
+    }
+
+    [Fact]
+    public async Task TheMouseOverACandidateShadesItAndEnterCommitsTheHighlightedOne()
+    {
+        var sample = await OpenAsync("japanese-form", "server");
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var items = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item");
+        var focused = sample.Page.Locator(".mussel-sheet-popup.mussel-sheet-open .mussel-sheet-item.mussel-sheet-focus");
+        var cell = sample.Cell(10, 0);
+        Task<string> ShadeAsync() => items.Nth(1).EvaluateAsync<string>("element => getComputedStyle(element).backgroundImage");
+
+        await cell.ClickAsync();
+        await sample.Keyboard.TypeAsync("ボ");
+        await Expect(items).ToHaveTextAsync(["ボールペン(黒)", "ボールペン(赤)"]);
+        var plain = await ShadeAsync();
+        await items.Nth(1).HoverAsync();
+
+        await Expect(focused).ToHaveTextAsync("ボールペン(黒)");
+        await Expect(sink).ToHaveValueAsync("ボールペン(黒)");
+        Assert.Equal("none", plain);
+        Assert.NotEqual("none", await ShadeAsync());
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(cell).ToHaveTextAsync("ボールペン(黒)");
     }
 
     [Fact]
@@ -2980,7 +3020,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"dropped":["ready",""],"after":["ready","",1],"commits":[[1,0,"def",false,null,2]]}""", result);
+        Assert.Equal("""{"dropped":["ready",""],"after":["ready","",1],"commits":[[1,0,"def",false,false,null,2]]}""", result);
     }
 
     [Fact]
@@ -3269,7 +3309,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"fills":[],"commits":[[4,0,"7",true,null,1]]}""", result);
+        Assert.Equal("""{"fills":[],"commits":[[4,0,"7",true,false,null,1]]}""", result);
     }
 
     [Fact]
@@ -3296,7 +3336,37 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"commits":[[1,0,"5",false,null,1]],"row":3}""", result);
+        Assert.Equal("""{"commits":[[1,0,"5",false,false,null,1]],"row":3}""", result);
+    }
+
+    [Fact]
+    public async Task AnAdvanceThatCSharpRefusesStaysInInputEvenWithRevert()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["text", "text"], "wait");
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, sink, map, answer, callsOf } = window.script;
+                const filled = map(5);
+                filled.rules[0] = { kind: 'text', disabled: false, policy: 'revert', autoAdvance: true, maxLength: 3 };
+                controller.setMap(filled, [], 1);
+                controller.moveTo(1, 0);
+                controller.startInput('ab');
+                sink.value = 'abc';
+                sink.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'c', bubbles: true }));
+                answer('CommitAsync', { ok: false, error: 'Refused', stored: false });
+                await new Promise(resolve => setTimeout(resolve, 0));
+                const stayed = [controller.state, sink.value, controller.row, controller.col, sink.title];
+                sink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                answer('CommitAsync', { ok: false, error: 'Refused', stored: false });
+                await new Promise(resolve => setTimeout(resolve, 0));
+                return JSON.stringify({ stayed, after: [controller.state, sink.value, controller.row, controller.col], commits: callsOf('CommitAsync') });
+            }
+            """);
+
+        Assert.Equal("""{"stayed":["input","abc",1,0,"Refused"],"after":["ready","",2,0],"commits":[[1,0,"abc",false,true,null,1],[1,0,"abc",false,false,null,1]]}""", result);
     }
 
     [Fact]

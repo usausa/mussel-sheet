@@ -700,6 +700,10 @@
     background: var(--mussel-sheet-focus-bg);
 }
 
+.mussel-sheet-item:hover {
+    background-image: linear-gradient(var(--mussel-sheet-hover-bg), var(--mussel-sheet-hover-bg));
+}
+
 /* ---- Calendar ---- */
 
 .mussel-sheet-cal {

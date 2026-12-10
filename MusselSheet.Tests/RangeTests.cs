@@ -339,9 +339,9 @@ public sealed class RangeTests : BunitContext
 
         var range = await SendOversized(cut, x => bridge.PasteRangeAsync(0, 0, 0, 1, x, cut.Instance.SheetGeneration));
         var fill = await SendOversized(cut, x => bridge.FillAsync(0, 0, 0, 1, null, x, cut.Instance.SheetGeneration));
-        var commit = await SendOversized(cut, x => bridge.CommitAsync(0, 0, null, false, x, cut.Instance.SheetGeneration));
+        var commit = await SendOversized(cut, x => bridge.CommitAsync(0, 0, null, false, false, x, cut.Instance.SheetGeneration));
         var paste = await SendOversized(cut, x => bridge.PasteAsync(0, 0, null, false, x, cut.Instance.SheetGeneration));
-        var optimistic = await SendOversized(cut, x => bridge.CommitAsync(0, 1, null, true, x, cut.Instance.SheetGeneration));
+        var optimistic = await SendOversized(cut, x => bridge.CommitAsync(0, 1, null, true, false, x, cut.Instance.SheetGeneration));
 
         Assert.Equal(message, range.GetProperty("message").GetString());
         Assert.Equal(1, range.GetProperty("right").GetInt32());

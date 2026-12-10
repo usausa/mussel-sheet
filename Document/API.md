@@ -233,7 +233,7 @@ These are for the sheet only. Set them on `.mussel-sheet` or on a `class` given 
 | `--mussel-sheet-selection-bg`, `--mussel-sheet-selection-border`, `--mussel-sheet-inactive-selection-bg`, `--mussel-sheet-fill-range-color`, `--mussel-sheet-copy-color` | The selected range with focus, the fill of the selection without focus, the range being filled, and the moving line around copied cells (the active color by default) |
 | `--mussel-sheet-check-size`, `--mussel-sheet-check-color`, `--mussel-sheet-check-border` | Checkboxes |
 | `--mussel-sheet-freeze-color`, `--mussel-sheet-changed-color` | The line of frozen rows and columns, and the mark of `ShowChanges` |
-| `--mussel-sheet-focus-bg`, `--mussel-sheet-hover-bg`, `--mussel-sheet-popup-shadow` | The highlighted item of a popup, the see-through color laid over what the mouse is on in the calendar, and the shadow of popups |
+| `--mussel-sheet-focus-bg`, `--mussel-sheet-hover-bg`, `--mussel-sheet-popup-shadow` | The highlighted item of a popup, the see-through color laid over what the mouse is on in a popup, and the shadow of popups |
 | `--mussel-sheet-sunday-color`, `--mussel-sheet-saturday-color`, `--mussel-sheet-off-bg` | Weekends of the calendar, and days off of `DayMark` |
 | `--mussel-sheet-note-bg`, `--mussel-sheet-note-color`, `--mussel-sheet-note-border` | The note of `InputMessage` |
 | `--mussel-sheet-sticky-top` | Where the column headers stop when the page scrolls a sheet without `Height`. Under a fixed page header, set its height here and as `scroll-padding-top` of `html` |

@@ -60,7 +60,7 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
         page.EvaluateAsync(
             """
             () => {
-                window.fakeClipboard = { text: '', deny: false, denyWrite: false };
+                window.fakeClipboard = { text: '', html: null, deny: false, denyWrite: false };
                 const refuse = () => {
                     if (window.fakeClipboard.denyWrite) {
                         throw new DOMException('denied', 'NotAllowedError');
@@ -69,11 +69,14 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
                 const fake = {
                     write: async items => {
                         refuse();
+                        const html = items[0].types.includes('text/html') ? await (await items[0].getType('text/html')).text() : null;
                         const blob = await items[0].getType('text/plain');
+                        window.fakeClipboard.html = html;
                         window.fakeClipboard.text = await blob.text();
                     },
                     writeText: async text => {
                         refuse();
+                        window.fakeClipboard.html = null;
                         window.fakeClipboard.text = text;
                     },
                     readText: async () => {
@@ -89,6 +92,18 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public Task WaitForClipboardAsync(string text) =>
         page.WaitForFunctionAsync("text => window.fakeClipboard.text === text", text);
+
+    public Task<string?> ClipboardHtmlAsync() => page.EvaluateAsync<string?>("() => window.fakeClipboard.html");
+
+    public Task<string> DispatchCopyHtmlAsync() =>
+        page.EvaluateAsync<string>(
+            """
+            () => {
+                const data = new DataTransfer();
+                document.querySelector('.mussel-sheet-sink').dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+                return data.getData('text/html');
+            }
+            """);
 
     public Task HoldCommitsAsync(string method = "CommitAsync") =>
         page.EvaluateAsync(

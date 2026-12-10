@@ -21,11 +21,11 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         RunCurrentAsync(generation, () => view.OnMenuItemAsync(name, top, left, bottom, right, row, column));
 
     [JSInvokable]
-    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, IJSStreamReference? data, int generation) =>
+    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, bool advance, IJSStreamReference? data, int generation) =>
         RunCurrentAsync(generation, data, Rejected, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
-            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.CommitAsync(row, column, value, optimistic).ConfigureAwait(true));
+            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.CommitAsync(row, column, value, optimistic, advance).ConfigureAwait(true));
         });
 
     [JSInvokable]

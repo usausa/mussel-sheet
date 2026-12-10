@@ -242,7 +242,7 @@ Arrows and the mouse ignore groups.
 **Auto-advance.** In a `Text`, `Mask`, `AutoComplete` or `Number` cell with `AutoAdvanceEnabled`, typing in input that reaches exactly a limit commits and moves like Tab: `MaxLength` (digits for `Number`), `MaxByteLength` or a filled `Mask`, counted as the rules count them. A `Corrector` cell counts the typed text.
 
 - Only typed characters move, queued ones included. Edit (F2, double-click), a composition, a paste, Ctrl+;, Ctrl+: and the rest of an auto complete do not, and text past the limit does not.
-- Text with an error shows the message and stays, whatever the `ValidationMode`. `Wait` moves after C# accepts.
+- Text with an error shows the message and stays, whatever the `ValidationMode`. `Wait` moves after C# accepts, and an error C# finds or a `Cancel` in `CellCommitting` stays the same way. Enter and Tab after it follow the `ValidationMode`.
 - It follows the path of Tab, with Tab return, and adds no row. At a row end it follows `RowEndMode`, but stays in the sheet with `LeaveSheet`. Without a next cell it commits and stays. `MoveAfterReturnDirection` does not change it.
 
 **Last row.** With `LastRowEnterMode.AddRow`, Enter in an input cell adds a row when it finds no next cell by the normal rules and `RowsInserting` does not cancel. Shift+Enter and `None` add nothing. The row goes directly below the active row, with its settings and height, and Enter's move then runs again. The commit and the row are two undo steps, and undoing the row returns to the cell.
@@ -273,8 +273,7 @@ Copy works in ready and uses the edit text. Read-only cells can be copied, and c
 
 | Copied | `text/plain` | `text/html` |
 |---|---|---|
-| One cell, by key | The edit text, quoted as in a range, or CRLF for an empty cell | A one-cell table |
-| One cell, from the menu | The edit text, quoted as in a range, or CRLF for an empty cell | None |
+| One cell | The edit text, quoted as in a range, or CRLF for an empty cell | A one-cell table |
 | A range | Tab-separated, CRLF after every row. A cell with a tab, a line break or a leading `"` is quoted, with `"` doubled | A table |
 
 In the table, `Text`, `Mask`, `AutoComplete` and `List` cells carry `mso-number-format:"\@"`, and line breaks become `<br>`.
@@ -361,7 +360,7 @@ Each view has its own history, up to `UndoLimit`. A new `Sheet` clears it, and s
 
 ## 🔽 Popups
 
-Popups appear below the cell, or above when there is no room. Focus stays in the editor. Alt+Down also closes an open popup. A click on an item or day commits without a move.
+Popups appear below the cell, or above when there is no room. Focus stays in the editor. Alt+Down also closes an open popup. A click on an item or day commits without a move. The mouse over an item or day only shades it with `--mussel-sheet-hover-bg` and does not move the highlight, so Enter and Tab commit the highlighted one.
 
 | Key | List, suggestions | Calendar opened by Alt+Down or ▼ |
 |---|---|---|

@@ -85,6 +85,26 @@ public sealed class CommitPipelineTests : BunitContext
         Assert.Equal(JapaneseTexts.Default.Number, sheet.GetError(0, 0));
     }
 
+    [Theory]
+    [InlineData(SheetValidationMode.Stay)]
+    [InlineData(SheetValidationMode.Revert)]
+    [InlineData(SheetValidationMode.AcceptAndMark)]
+    public async Task AnAdvanceStoresNothingOnAnErrorInEveryMode(SheetValidationMode mode)
+    {
+        var sheet = new Sheet(1, 1);
+        sheet["A1"].Configure(static c => c.Validator = static x => x.Text.StartsWith('A', StringComparison.Ordinal) ? null : "A で始めてください");
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.ValidationMode, mode));
+        var bridge = new SheetScriptBridge(cut.Instance);
+
+        var result = await cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "B1", false, true, null, cut.Instance.SheetGeneration));
+
+        Assert.False(result.GetProperty("ok").GetBoolean());
+        Assert.False(result.GetProperty("stored").GetBoolean());
+        Assert.Equal("A で始めてください", result.GetProperty("error").GetString());
+        Assert.Null(sheet.GetValue(0, 0));
+        Assert.Null(sheet.GetError(0, 0));
+    }
+
     [Fact]
     public async Task CorrectInputClearsTheErrorMark()
     {
