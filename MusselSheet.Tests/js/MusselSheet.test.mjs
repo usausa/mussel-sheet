@@ -17,6 +17,7 @@ import {
     pageTarget,
     parseDate,
     matchDate,
+    matchTime,
     parseNumber,
     formatDate,
     formatTime,
@@ -66,6 +67,9 @@ const TW = compileReading(LANGUAGES['zh-TW']);
 const TH = compileReading(LANGUAGES['th-TH']);
 const KO = compileReading(LANGUAGES['ko-KR']);
 const AR = compileReading(LANGUAGES['ar-SA']);
+const EN = compileReading(LANGUAGES['en-US']);
+const FR = compileReading(LANGUAGES['fr-FR']);
+const RU = compileReading(LANGUAGES['ru-RU']);
 const US = compileReading({ order: 'mdy', editDate: 'M/d/yyyy' });
 const DE = compileReading({ decimal: ',', group: '.', order: 'dmy', editDate: 'dd.MM.yyyy' });
 
@@ -964,6 +968,55 @@ test('edit formats keep quoted text and backslash-escaped characters as they are
     assert.equal(formatDate(date, compileReading({ editDate: 'yyyy\\/MM\\/dd' })), '2025/11/05');
     assert.equal(formatDate(date, compileReading({ editDate: "yyyy'/'MM'/'dd" })), '2025/11/05');
     assert.equal(formatDate(date, compileReading({ ...LANGUAGES['ja-JP'], editDate: 'ggge"年"M"月"d"日"' })), '令和7年11月5日');
+});
+
+test('month names are read in the forms, the language ones first and English ones in every language', () => {
+    const base = { y: 2026, m: 11, d: 2 };
+    const cases = [
+        [JA, '5 Nov 2025', 2025, 11, 5], [JA, 'Nov 5, 2025', 2025, 11, 5], [JA, '5-Nov-25', 2025, 11, 5],
+        [JA, 'November 5', 2026, 11, 5], [JA, '5 Sept 2025', 2025, 9, 5], [JA, '5 novemb 2025', 2025, 11, 5],
+        [EN, 'Nov-25', 2026, 11, 25], [KO, '5 Nov 2025', 2025, 11, 5],
+        [FR, '5 nov. 2025', 2025, 11, 5], [FR, '5 novem 2025', 2025, 11, 5], [FR, '5 juil 2025', 2025, 7, 5],
+        [RU, '5 ноября 2025', 2025, 11, 5], [RU, '5 НОЯБ. 2025', 2025, 11, 5], [RU, '31 мая 2025', 2025, 5, 31],
+    ];
+    for (const [reading, text, y, m, d] of cases) {
+        assert.deepEqual(matchDate(text, base, reading), { y, m, d }, text);
+    }
+    for (const text of ['Nov 5 2025', '5 Nov. 2025', '5 No 2025', '31 Feb 2025', '11月5', '5 11月 2025']) {
+        assert.equal(matchDate(text, base, JA), null, text);
+    }
+    assert.deepEqual(parseDate('５　Ｎｏｖ　２０２５', JA), { y: 2025, m: 11, d: 5 });
+    assert.equal(checkInput(rule('date'), '5 Nov 2025', messages, JA).error, null);
+});
+
+test('times are read in the forms before H:mm and H:mm:ss', () => {
+    const cases = [
+        [JA, '3:30 PM', 15, 30, 0], [JA, '3:30 p', 15, 30, 0], [JA, '3 PM', 15, 0, 0], [JA, '12 AM', 0, 0, 0],
+        [JA, '0:30 PM', 12, 30, 0], [JA, '3:5 PM', 15, 5, 0], [JA, '3:30:15 pm', 15, 30, 15], [JA, '3:30 午後', 15, 30, 0],
+        [JA, '12時30分', 12, 30, 0], [JA, '9時5分5秒', 9, 5, 5], [JA, '15:30', 15, 30, 0],
+        [KO, '오후 3:30', 15, 30, 0], [KO, '3:30 오후', 15, 30, 0], [EN, '12:05 AM', 0, 5, 0],
+    ];
+    for (const [reading, text, h, m, s] of cases) {
+        assert.deepEqual(matchTime(text, reading), { h, m, s }, text);
+    }
+    for (const text of ['13:30 PM', '3:30 a.m.', 'PM 3:30', '24時0分', '12時60分', '12時', '午後3時30分', '3:30 午']) {
+        assert.equal(matchTime(text, JA), null, text);
+    }
+    assert.equal(checkInput(rule('time'), '３：３０　ＰＭ', messages, JA).error, null);
+    assert.equal(checkInput(rule('time'), '13:30 PM', messages, JA).error, messages.time);
+});
+
+test('edit formats with month names write what .NET writes, genitive names included', () => {
+    const dates = LANGUAGES.editDates.map(x => x.split('-').map(Number)).map(([y, m, d]) => ({ y, m, d }));
+    for (const [name, { months, texts }] of Object.entries(LANGUAGES.editNames)) {
+        for (const [format, expected] of Object.entries(texts)) {
+            const reading = compileReading({ editDate: format, months });
+            assert.deepEqual(dates.map(x => formatDate(x, reading)), expected, `${name} ${format}`);
+        }
+    }
+
+    const named = compileReading({ ...LANGUAGES['ru-RU'], editDate: 'd MMMM yyyy', months: LANGUAGES.editNames['ru-RU'].months });
+    assert.deepEqual(matchDate(formatDate({ y: 2025, m: 5, d: 31 }, named), { y: 2026, m: 11, d: 2 }, named), { y: 2025, m: 5, d: 31 });
 });
 
 test('replayed keys find the line start and delete whole characters', () => {

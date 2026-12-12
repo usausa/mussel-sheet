@@ -142,14 +142,17 @@ export function compileReading(info = {}) {
         order: 'ymd',
         editDate: 'yyyy/MM/dd',
         forms: [],
+        timeForms: [],
         readings: null,
         dateReadings: null,
         eras: [],
         eraFirstYear: null,
         eraFirstYearUnit: null,
+        months: null,
         ...info,
     };
     reading.compiledForms = reading.forms.map(x => new RegExp(x));
+    reading.compiledTimeForms = reading.timeForms.map(x => new RegExp(x));
     reading.readingTable = compileTable(reading.readings);
     reading.dateReadingTable = compileTable(reading.dateReadings);
     return reading;
@@ -391,12 +394,11 @@ function findError(rule, text, messages, reading) {
             break;
         }
         case 'time': {
-            const m = TIME_TEXT.exec(reading.time ? text.split(reading.time).join(':') : text);
-            const second = m?.[3] ?? '0';
-            if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || Number(second) > 59) {
+            const time = matchTime(text, reading);
+            if (!time) {
                 return messages.time;
             }
-            value = `${pad2(m[1])}:${pad2(m[2])}:${pad2(second)}`;
+            value = `${pad2(time.h)}:${pad2(time.m)}:${pad2(time.s)}`;
             break;
         }
         case 'check':
@@ -749,11 +751,64 @@ function readForms(text, base, reading) {
             y = groups.year === undefined ? base.y : groups.year.length === 2 ? fullYear(Number(groups.year)) : Number(groups.year);
         }
 
-        const date = { y, m: Number(groups.month), d: Number(groups.day) };
+        const date = { y, m: monthOf(groups), d: Number(groups.day) };
         return isValidDate(y, date.m, date.d) && y <= 9999 && (!era || dateKey(date) >= era.start) ? date : null;
     }
 
     return undefined;
+}
+
+function monthOf(groups) {
+    if (groups.month !== undefined) {
+        return Number(groups.month);
+    }
+
+    for (let i = 1; i <= 12; i++) {
+        if (groups[`month${i}`] !== undefined) {
+            return i;
+        }
+    }
+
+    return 0;
+}
+
+export function matchTime(text, reading = DEFAULT_READING) {
+    const read = readTimeForms(text, reading);
+    if (read !== undefined) {
+        return read;
+    }
+
+    const m = TIME_TEXT.exec(reading.time ? text.split(reading.time).join(':') : text);
+    const time = m ? { h: Number(m[1]), m: Number(m[2]), s: Number(m[3] ?? '0') } : null;
+    return time && isValidTime(time) ? time : null;
+}
+
+function readTimeForms(text, reading) {
+    for (const regex of reading.compiledTimeForms) {
+        const groups = regex.exec(text)?.groups;
+        if (!groups) {
+            continue;
+        }
+
+        let h = Number(groups.hour);
+        const pm = groups.pm !== undefined;
+        if (pm || groups.am !== undefined) {
+            if (h > 12) {
+                return null;
+            }
+
+            h = h % 12 + (pm ? 12 : 0);
+        }
+
+        const time = { h, m: Number(groups.minute ?? '0'), s: Number(groups.second ?? '0') };
+        return isValidTime(time) ? time : null;
+    }
+
+    return undefined;
+}
+
+function isValidTime(time) {
+    return time.h <= 23 && time.m <= 59 && time.s <= 59;
 }
 
 function findEra(groups, reading) {
@@ -838,11 +893,26 @@ export function formatDate(date, reading = DEFAULT_READING) {
             case 'y':
                 return token.length >= 3 ? String(date.y).padStart(4, '0') : pad2(date.y % 100);
             case 'M':
-                return token.length === 2 ? pad2(date.m) : String(date.m);
+                return token.length >= 3 ? monthName(date.m, format, at, token.length, reading) : token.length === 2 ? pad2(date.m) : String(date.m);
             default:
                 return token.length === 2 ? pad2(date.d) : String(date.d);
         }
     });
+}
+
+function monthName(month, format, at, count, reading) {
+    const names = reading.months?.[(isGenitive(format, at, count) ? 2 : 0) + (count === 3 ? 0 : 1)];
+    return names?.[month - 1] ?? String(month);
+}
+
+function isGenitive(format, at, count) {
+    const back = /(d+)[^d]*$/.exec(format.slice(0, at));
+    if (back && back[1].length <= 2) {
+        return true;
+    }
+
+    const ahead = /d+/.exec(format.slice(at + count));
+    return ahead !== null && ahead[0].length <= 2;
 }
 
 // Built on setUTCFullYear: day overflow rolls into the next month and years below 100 are not mapped to 19xx

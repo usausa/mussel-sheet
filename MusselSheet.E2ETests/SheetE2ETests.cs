@@ -1216,6 +1216,48 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell(2, 1)).ToHaveTextAsync("11/5/2026");
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task MonthNamesAndTimeFormsAreReadInEitherLanguage(string mode)
+    {
+        var sample = await OpenAsync("localization", mode);
+        var tip = sample.Page.Locator(".mussel-sheet-tip");
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("5 Nov 2025");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("11/5/2025");
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("3:30 PM");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("15:30");
+
+        await sample.Page.GetByRole(AriaRole.Link, new() { Name = "日本語" }).ClickAsync();
+        await Expect(sample.Page.Locator(".sample-culture")).ToContainTextAsync("Culture: ja-JP");
+        await sample.WaitForSheetAsync();
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("Nov 6, 2025");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("2025/11/06");
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("12時30分");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("12:30");
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("31 Feb 2025");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(tip).ToHaveTextAsync("日付を yyyy/MM/dd の形で入力してください");
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("13:30 PM");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(tip).ToHaveTextAsync("時刻を HH:mm の形で入力してください");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("2025/11/06");
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("12:30");
+    }
+
     [Fact]
     public async Task SheetDesignRoundTrips()
     {

@@ -116,7 +116,8 @@ public sealed partial class LanguageNeutralityTests
         Assert.Empty(removed.DatesFor(culture).Eras);
         Assert.Same(SheetTexts.English, removed.TextsFor(culture));
         Assert.Empty(replaced.DatesFor(culture).Eras);
-        Assert.Single(replaced.DatesFor(culture).Patterns);
+        Assert.Equal(removed.DatesFor(culture).Patterns, replaced.DatesFor(culture).Patterns.Skip(1));
+        Assert.Equal(removed.ReadingFor(culture).Times.Patterns, replaced.ReadingFor(culture).Times.Patterns);
     }
 
     [Theory]

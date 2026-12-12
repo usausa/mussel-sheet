@@ -41,11 +41,36 @@ public sealed class ScriptJsonTests
         Assert.Equal(["messages", "calendar", "reading"], language.EnumerateObject().Select(static x => x.Name));
         Assert.Equal(JsonValueKind.String, language.GetProperty("messages").GetProperty("required").ValueKind);
 
-        string[] readingNames = ["decimal", "group", "time", "order", "editDate", "forms", "readings", "dateReadings", "eras", "eraFirstYear", "eraFirstYearUnit"];
+        string[] readingNames = ["decimal", "group", "time", "order", "editDate", "forms", "timeForms", "readings", "dateReadings", "eras", "eraFirstYear", "eraFirstYearUnit"];
         Assert.Equal(readingNames, language.GetProperty("reading").EnumerateObject().Select(static x => x.Name));
 
         string[] calendar = ["dayNames", "firstDay", "yearMonth", "monthNames", "abbreviatedMonthNames", "era"];
         Assert.Equal(calendar, language.GetProperty("calendar").EnumerateObject().Select(static x => x.Name));
+    }
+
+    [Fact]
+    public void MonthNamesReachTheScriptOnlyWhenTheEditFormatWritesThem()
+    {
+        var culture = CultureInfo.GetCultureInfo("ru-RU");
+        var options = new MusselSheetOptions();
+        options.Cultures[string.Empty].EditDateFormat = "d MMMM yyyy";
+
+        var months = SheetScriptJson.ToElement(SheetMapBuilder.Language(Context(options, culture), CalendarInfo.From(culture, DayOfWeek.Monday))).GetProperty("reading").GetProperty("months");
+        var plain = SheetScriptJson.ToElement(SheetMapBuilder.Language(Context(new MusselSheetOptions(), culture), CalendarInfo.From(culture, DayOfWeek.Monday))).GetProperty("reading");
+
+        Assert.Equal(4, months.GetArrayLength());
+        Assert.Equal(culture.DateTimeFormat.AbbreviatedMonthNames[10], months[0][10].GetString());
+        Assert.Equal(culture.DateTimeFormat.MonthNames[10], months[1][10].GetString());
+        Assert.Equal(culture.DateTimeFormat.AbbreviatedMonthGenitiveNames[10], months[2][10].GetString());
+        Assert.Equal(culture.DateTimeFormat.MonthGenitiveNames[10], months[3][10].GetString());
+        Assert.Equal(12, months[3].GetArrayLength());
+        Assert.False(plain.TryGetProperty("months", out _));
+    }
+
+    private static InputContext Context(MusselSheetOptions options, CultureInfo culture)
+    {
+        var reading = options.ReadingFor(culture);
+        return new InputContext(culture, new DateOnly(2026, 11, 8), SheetTexts.English, reading.DateFormat, reading);
     }
 
     [Theory]

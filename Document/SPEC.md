@@ -73,7 +73,7 @@ Values are never inherited. Deleting shrinks rules and drops empty ones. These m
 | `Label` | Set by the app | None | The value as text |
 | `Number` | `decimal` | Sign, digits, group and decimal separators of the culture. At least one digit, no exponent: `1,234`, `-1.5`, `.5`, `+7` | `Format`, or `G` |
 | `Date` | `DateOnly` | See [Dates](#-dates) | `Format`, or `SheetCulture.DateFormat`, or the short date pattern |
-| `Time` | `TimeOnly` | `H:mm` or `H:mm:ss` | `Format`, or `HH:mm` |
+| `Time` | `TimeOnly` | See [Times](#-times) | `Format`, or `HH:mm` |
 | `Checkbox` | `bool` | Space, or a click on the box. `true` or `false` in any case from a paste or fill | A box, or `CheckedText` and `UncheckedText` |
 | `List` | The item's `Value` | An item's value or display text, in any case and width. Any text without `Items` | The item's display text |
 | `Mask` | `string` | Text that fits `Mask` | The text |
@@ -455,7 +455,7 @@ The code of the sheet knows no language. A language is data of one shape, regist
 | `Sheet.Culture` | Shown and edit text, number and time separators, date field order, calendar names, and all of `SheetCulture` except `Texts` |
 | `CurrentUICulture` | `SheetTexts` messages and menu labels, `SheetMenuItem.Texts` |
 
-`Cultures` is searched item by item from the culture to its parents (`ja-JP`, `ja`, then the empty name). An item not set or empty does not count, and an item found nowhere comes from .NET. `Texts` is one item, so a culture that sets `Texts` takes every text from it: start from the texts of the language, as in `JapaneseTexts.Default with { Required = "…" }`. Built in: the empty name has `SheetTexts.English`, and `ja` has `JapaneseLanguage.CreateCulture()` from `MusselSheet.Languages.Japanese`. Configure the options before the first sheet is shown.
+`Cultures` is searched item by item from the culture to its parents (`ja-JP`, `ja`, then the empty name). An item not set or empty does not count, and an item found nowhere comes from .NET. `DateForms` and `TimeForms` are read from all of them, the culture's first. `Texts` is one item, so a culture that sets `Texts` takes every text from it: start from the texts of the language, as in `JapaneseTexts.Default with { Required = "…" }`. Built in: the empty name has `SheetTexts.English` and the forms of English dates and times, and `ja` has `JapaneseLanguage.CreateCulture()` from `MusselSheet.Languages.Japanese`. Configure the options before the first sheet is shown.
 
 ### What every language shares
 
@@ -484,6 +484,7 @@ Only what Unicode and `CultureInfo` decide.
 | `Eras` | `SheetEra`: `Name`, `ShortName`, `Initial`, `Start`, and `FirstYear`, the number of the start year (1 by default) | Meiji to Reiwa |
 | `EraFirstYear` | `SheetEraFirstYear`: the text for an era's first year, and the unit it stands before | `元`, `年` |
 | `DateForms` | The forms of dates it reads. See below | See below |
+| `TimeForms` | The forms of times it reads. See below | `H時m分`, `H時m分s秒` |
 | `Readings` | A `SheetCharacterMap` applied in step 2 | `ー ‐ ―` to `-` |
 | `DateReadings` | The same, for `Date` cells only | `・` to `/` |
 
@@ -501,7 +502,8 @@ public static class KoreanLanguage
         options.Cultures["ko"] = new SheetCulture
         {
             Texts = new SheetTexts { Required = "값을 입력하세요." },
-            DateForms = { "yyyy년 M월 d일", "M월 d일" }
+            DateForms = { "yyyy년 M월 d일", "M월 d일" },
+            TimeForms = { "tt h:mm" }
         };
         return options;
     }
@@ -510,7 +512,7 @@ public static class KoreanLanguage
 
 ## 📅 Dates
 
-A language's `DateForms` are read first. Then, in every language, separators are `/`, `-` and `.`. The date must exist. The field order comes from the culture's short date pattern.
+The `DateForms` of the culture and its parents are read first, the culture's first. Then, in every language, separators are `/`, `-` and `.`. The date must exist. The field order comes from the culture's short date pattern.
 
 | Form | Year-month-day | Month-day-year | Day-month-year |
 |---|---|---|---|
@@ -521,7 +523,7 @@ A language's `DateForms` are read first. Then, in every language, separators are
 
 A 2-digit year from `00` to `29` is 20xx, and from `30` to `99` is 19xx. A missing year is the browser's current year, also on Server. A date without a year keeps no `InputText`, so editing it again shows the full date. A day alone (`5`) is rejected.
 
-A form in `DateForms` uses the symbols of a date format. A form without a month and a day, with a field twice, with an era the culture does not have, or with a month or day name is left out.
+A form in `DateForms` uses the symbols of a date format. A form without a month and a day, with a field twice, with an era the culture does not have, or with a day name is left out.
 
 | Symbol | Reads |
 |---|---|
@@ -529,9 +531,20 @@ A form in `DateForms` uses the symbols of a date format. A form without a month 
 | `e`, `ee`, `eee`, `eeee` | The era year, of up to 2, 2, 3 or 4 digits, or the first-year text. Without a `g`, the last era |
 | `yyyy`, `yy` | A year of 4 or 2 digits |
 | `M`, `d` | A month and a day of up to 2 digits |
+| `MMM`, `MMMM` | The month's name in either case: the abbreviated, full and genitive names of the culture and of English, an abbreviated name without its final `.`, and the start of a full name longer than the abbreviated name it begins with (`Nov`, `Nove`, `November`) |
 | `/` | Any of `/`, `.` and `-` |
 | A space | Any number of spaces, or none |
 | Quotes, `\` | Literal text |
+
+A spelling of two months goes to the first of the culture's names, the culture's shortened names, the English names and the English shortened names, and two months at the same step leave it unread. A name with a digit (`11月`, `Thg 11`) is not read.
+
+The forms of the empty name are read in every culture:
+
+| `DateForms` | Examples |
+|---|---|
+| `d MMM yyyy`, `d/MMM/yyyy`, `d MMM yy`, `d/MMM/yy` | `5 Nov 2025`, `5-Nov-25`, `5 November 2025` |
+| `MMM d, yyyy`, `MMM d, yy` | `Nov 5, 2025`, `Sept 5, 25` |
+| `d MMM`, `d/MMM`, `MMM d`, `MMM/d` | `5 Nov`, `5-Nov`, `Nov 5`, `Nov-5` |
 
 In a `ja` sheet, these are also read:
 
@@ -555,6 +568,31 @@ A `Format` with an unquoted `g` or `e` is an era format. It uses the eras of the
 | Quotes, `\` | Literal text |
 
 `ggge年M月d日` gives `令和7年11月5日`, and `ge.M.d` gives `R7.11.5`. Dates before the first era use the short date pattern. To add an era, add a row: `options.Cultures["ja"].Eras.Add(new SheetEra("Name", "N", "N", start))`.
+
+The month names of an `EditDateFormat` (`d MMM yyyy`) are written as in .NET, also by Ctrl+; and the calendar.
+
+## 🕒 Times
+
+The `TimeForms` of the culture and its parents are read first, the culture's first. Then, in every language, `H:mm` and `H:mm:ss` with `:` or the culture's separator. The hour is 0 to 23, and minutes and seconds are 0 to 59.
+
+A form in `TimeForms` uses the symbols of a time format. A form without an hour, with a field twice, with seconds but no minutes, or with only one of `h` and `t` is left out.
+
+| Symbol | Reads |
+|---|---|
+| `H`, `HH` | An hour of up to 2 digits |
+| `h`, `hh` | An hour of up to 2 digits, 0 to 12. With AM, 0 and 12 are 0 o'clock, and with PM, 12 o'clock |
+| `m`, `mm`, `s`, `ss` | Minutes and seconds of up to 2 digits |
+| `t`, `tt` | AM or PM in either case: the designators of the culture and of English, and their first letters when the two differ |
+| `:` | `:` or the culture's separator |
+| A space | Any number of spaces, or none |
+| Quotes, `\` | Literal text |
+
+| Culture | `TimeForms` | Examples |
+|---|---|---|
+| The empty name, read in every culture | `h:mm tt`, `h:mm:ss tt`, `h tt` | `3:30 PM`, `3:30 p`, `3:30:15 pm`, `12 AM` |
+| `ja` | `H時m分`, `H時m分s秒` | `12時30分`, `9時5分5秒` |
+
+The first form the text fits decides, so `13:30 PM` is rejected.
 
 ## 🖥️ Display
 

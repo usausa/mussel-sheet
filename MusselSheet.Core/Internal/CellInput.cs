@@ -514,7 +514,11 @@ internal static partial class CellInput
     // The culture's separator is read as well as ':'
     private static bool TryParseTime(string text, ReadingRules reading, out TimeOnly time)
     {
-        time = default;
+        if (reading.Times.TryRead(text, out time) is { } read)
+        {
+            return read;
+        }
+
         var match = TimeText().Match(reading.TimeSeparator is "" or ":" ? text : text.Replace(reading.TimeSeparator, ":", StringComparison.Ordinal));
         if (!match.Success)
         {

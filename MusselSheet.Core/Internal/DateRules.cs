@@ -5,19 +5,24 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 // Keep readForms and formatDate in MusselSheet.js in step: the browser runs the same compiled forms
-internal sealed partial class DateRules
+internal sealed class DateRules
 {
+    private static readonly string[] MonthGroups = ["month1", "month2", "month3", "month4", "month5", "month6", "month7", "month8", "month9", "month10", "month11", "month12"];
+
     private readonly Regex[] forms;
 
-    public DateRules(IEnumerable<SheetEra> eras, SheetEraFirstYear? firstYear, IEnumerable<string> forms)
+    private readonly string? monthNames;
+
+    public DateRules(IEnumerable<SheetEra> eras, SheetEraFirstYear? firstYear, IEnumerable<string> forms, NameRules names)
     {
         Eras = [.. eras];
         FirstYear = firstYear;
+        monthNames = MonthNames(names.Months);
         Patterns = [.. forms.Select(Pattern).OfType<string>()];
         this.forms = [.. Patterns.Select(static x => new Regex(x, RegexOptions.CultureInvariant, CellInput.PatternTimeout))];
     }
 
-    public static DateRules None { get; } = new([], null, []);
+    public static DateRules None { get; } = new([], null, [], NameRules.None);
 
     public IReadOnlyList<SheetEra> Eras { get; }
 
@@ -104,7 +109,8 @@ internal sealed partial class DateRules
                 'e' when (count == 1) && (eraYear == era.FirstYear) && (FirstYear is { } first) && format.AsSpan(i + count).StartsWith(first.Unit, StringComparison.Ordinal) => first.Text,
                 'e' => eraYear.ToString(count >= 2 ? "00" : "0", CultureInfo.InvariantCulture),
                 'y' => count >= 3 ? date.Year.ToString("0000", CultureInfo.InvariantCulture) : (date.Year % 100).ToString("00", CultureInfo.InvariantCulture),
-                'M' => count >= 4 ? names.GetMonthName(date.Month) : count == 3 ? names.GetAbbreviatedMonthName(date.Month) : date.Month.ToString(count == 2 ? "00" : "0", CultureInfo.InvariantCulture),
+                'M' when count >= 3 => MonthName(names, date.Month, count == 3, IsGenitive(format, i, count)),
+                'M' => date.Month.ToString(count == 2 ? "00" : "0", CultureInfo.InvariantCulture),
                 'd' => count >= 4 ? names.GetDayName(date.DayOfWeek) : count == 3 ? names.GetAbbreviatedDayName(date.DayOfWeek) : date.Day.ToString(count == 2 ? "00" : "0", CultureInfo.InvariantCulture),
                 _ => new string(c, count)
             });
@@ -133,7 +139,7 @@ internal sealed partial class DateRules
         if (match.Groups["eraYear"] is { Success: true } eraYearGroup)
         {
             era = FindEra(match);
-            var eraYear = eraYearGroup.ValueSpan.SequenceEqual(FirstYear?.Text) ? era.FirstYear : Number(eraYearGroup.ValueSpan);
+            var eraYear = eraYearGroup.ValueSpan.SequenceEqual(FirstYear?.Text) ? era.FirstYear : FormSyntax.Number(eraYearGroup.ValueSpan);
             if (eraYear < era.FirstYear)
             {
                 return false;
@@ -144,24 +150,59 @@ internal sealed partial class DateRules
         else
         {
             var yearGroup = match.Groups["year"];
-            year = !yearGroup.Success ? today.Year : yearGroup.Length == 2 ? CellInput.FullYear(Number(yearGroup.ValueSpan)) : Number(yearGroup.ValueSpan);
+            year = !yearGroup.Success ? today.Year : yearGroup.Length == 2 ? CellInput.FullYear(FormSyntax.Number(yearGroup.ValueSpan)) : FormSyntax.Number(yearGroup.ValueSpan);
         }
 
-        return CellInput.TryCreateDate(year, Number(match.Groups["month"].ValueSpan), Number(match.Groups["day"].ValueSpan), out date) && ((era is null) || (date >= era.Start));
+        var month = match.Groups["month"] is { Success: true } monthGroup ? FormSyntax.Number(monthGroup.ValueSpan) : MonthOf(match);
+        return CellInput.TryCreateDate(year, month, FormSyntax.Number(match.Groups["day"].ValueSpan), out date) && ((era is null) || (date >= era.Start));
     }
 
-    private static int Number(ReadOnlySpan<char> text) => Int32.Parse(text, provider: CultureInfo.InvariantCulture);
+    private static string? MonthNames(IEnumerable<string> months)
+    {
+        var groups = String.Join('|', months.Select(static (x, i) => x.Length == 0 ? string.Empty : $"(?<{MonthGroups[i]}>{x})").Where(static x => x.Length > 0));
+        return groups.Length == 0 ? null : $"(?:{groups})";
+    }
 
-    private static string Alternatives(IEnumerable<string> items) =>
-        String.Join('|', items.Where(static x => x.Length > 0).OrderByDescending(static x => x.Length).Select(Literal));
+    private static int MonthOf(Match match)
+    {
+        for (var i = 0; i < MonthGroups.Length; i++)
+        {
+            if (match.Groups[MonthGroups[i]].Success)
+            {
+                return i + 1;
+            }
+        }
 
-    private static string EitherCase(string text) =>
-        String.Concat(text.Select(static c => Char.IsAsciiLetter(c) ? $"[{Char.ToUpperInvariant(c)}{Char.ToLowerInvariant(c)}]" : Literal(c.ToString())));
+        return 0;
+    }
 
-    private static string Literal(string text) => SpecialCharacter().Replace(text, static x => $"\\{x.Value}");
+    private static string MonthName(DateTimeFormatInfo names, int month, bool abbreviated, bool genitive) => (abbreviated, genitive) switch
+    {
+        (true, false) => names.GetAbbreviatedMonthName(month),
+        (false, false) => names.GetMonthName(month),
+        (true, true) => names.AbbreviatedMonthGenitiveNames[month - 1],
+        _ => names.MonthGenitiveNames[month - 1]
+    };
 
-    [GeneratedRegex(@"[.*+?^${}()|\[\]\\/-]")]
-    private static partial Regex SpecialCharacter();
+    private static bool IsGenitive(string format, int index, int count)
+    {
+        var before = format.AsSpan(0, index);
+        var last = before.LastIndexOf('d');
+        if ((last >= 0) && (last - before[..last].LastIndexOfAnyExcept('d') <= 2))
+        {
+            return true;
+        }
+
+        var after = format.AsSpan(index + count);
+        var first = after.IndexOf('d');
+        if (first < 0)
+        {
+            return false;
+        }
+
+        var run = after[first..].IndexOfAnyExcept('d');
+        return (run < 0 ? after.Length - first : run) <= 2;
+    }
 
     private Match? Match(string text)
     {
@@ -210,85 +251,40 @@ internal sealed partial class DateRules
     // The display format's symbols, with '/' for any of / . - and optional spaces; null when the form cannot be read
     private string? Pattern(string form)
     {
-        var builder = new StringBuilder("^");
         var fields = new HashSet<char>();
-        var i = 0;
-        while (i < form.Length)
-        {
-            var c = form[i];
-            if (c is '\'' or '"')
-            {
-#if NET11_0_OR_GREATER
-                var end = form.IndexOf(c, i + 1, StringComparison.Ordinal);
-#else
-                var end = form.IndexOf(c, i + 1);
-#endif
-                end = end < 0 ? form.Length : end;
-                builder.Append(Literal(form[(i + 1)..end]));
-                i = end + 1;
-                continue;
-            }
-
-            if ((c == '\\') && (i + 1 < form.Length))
-            {
-                builder.Append(Literal(form[(i + 1)..(i + 2)]));
-                i += 2;
-                continue;
-            }
-
-            var count = 1;
-            while ((i + count < form.Length) && (form[i + count] == c))
-            {
-                count++;
-            }
-
-            i += count;
-            if ((c is 'g' or 'e' or 'y' or 'M' or 'd') && !fields.Add(c))
-            {
-                return null;
-            }
-
-            var part = Part(c, count);
-            if (part.Length == 0)
-            {
-                return null;
-            }
-
-            builder.Append(part);
-        }
-
+        var pattern = FormSyntax.Compile(form, (c, count) => (c is 'g' or 'e' or 'y' or 'M' or 'd') && !fields.Add(c) ? null : Part(c, count));
         var hasDate = fields.Contains('M') && fields.Contains('d');
         var hasYears = !fields.Contains('y') || !fields.Contains('e');
         var hasEraYear = !fields.Contains('g') || fields.Contains('e');
-        return hasDate && hasYears && hasEraYear ? builder.Append('$').ToString() : null;
+        return hasDate && hasYears && hasEraYear ? pattern : null;
     }
 
-    private string Part(char symbol, int count)
+    private string? Part(char symbol, int count)
     {
         switch (symbol)
         {
             case 'g':
                 var eras = count >= 3
-                    ? Alternatives(Eras.Select(static x => x.Name))
+                    ? FormSyntax.Alternatives(Eras.Select(static x => x.Name))
                     : count == 2
-                        ? Alternatives(Eras.Select(static x => x.ShortName))
-                        : String.Join('|', Eras.Where(static x => x.Initial.Length > 0).Select(static x => EitherCase(x.Initial)));
-                return eras.Length == 0 ? string.Empty : $"(?<{(count >= 3 ? "era" : count == 2 ? "short" : "initial")}>{eras})";
+                        ? FormSyntax.Alternatives(Eras.Select(static x => x.ShortName))
+                        : String.Join('|', Eras.Where(static x => x.Initial.Length > 0).Select(static x => FormSyntax.EitherCase(x.Initial)));
+                return eras.Length == 0 ? null : $"(?<{(count >= 3 ? "era" : count == 2 ? "short" : "initial")}>{eras})";
             case 'e':
-                var firstYear = FirstYear is { } first ? $"{Literal(first.Text)}|" : string.Empty;
-                return Eras.Count == 0 ? string.Empty : $"(?<eraYear>{firstYear}[0-9]{{1,{Math.Max(count, 2)}}})";
+                var firstYear = FirstYear is { } first ? $"{FormSyntax.Literal(first.Text)}|" : string.Empty;
+                return Eras.Count == 0 ? null : $"(?<eraYear>{firstYear}[0-9]{{1,{Math.Max(count, 2)}}})";
             case 'y':
                 return count == 2 ? "(?<year>[0-9]{2})" : "(?<year>[0-9]{4})";
             case 'M':
-                return count >= 3 ? string.Empty : "(?<month>[0-9]{1,2})";
+                return count >= 3 ? monthNames : "(?<month>[0-9]{1,2})";
             case 'd':
-                return count >= 3 ? string.Empty : "(?<day>[0-9]{1,2})";
+                return count >= 3 ? null : "(?<day>[0-9]{1,2})";
             case '/':
                 return String.Concat(Enumerable.Repeat("[/.-]", count));
             case ' ':
                 return " *";
             default:
-                return Literal(new string(symbol, count));
+                return FormSyntax.Literal(new string(symbol, count));
         }
     }
 }

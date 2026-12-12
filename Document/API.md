@@ -197,7 +197,7 @@ var copy = Sheet.FromDesign(SheetDesignJson.Read(json), functions);
 
 | Name | Description |
 |---|---|
-| `Cultures` | `SheetCulture` by culture name: `Texts`, `DateFormat`, `EditDateFormat`, `FirstDayOfWeek`, `Eras`, `EraFirstYear`, `DateForms`, `Readings` and `DateReadings`. The empty name and `ja` are built in; change their texts with `with` |
+| `Cultures` | `SheetCulture` by culture name: `Texts`, `DateFormat`, `EditDateFormat`, `FirstDayOfWeek`, `Eras`, `EraFirstYear`, `DateForms`, `TimeForms`, `Readings` and `DateReadings`. The empty name and `ja` are built in; change their texts with `with` |
 | `Defaults` | `MusselSheetDefaults`: default values of the parameters of the view, under the same names. A view takes them once, from the first sheet it shows |
 | `ReadyKeys`, `EditingKeys` | A key such as `Ctrl+K` to a `SheetCommands` value. `null` leaves the key to the browser, and unlisted keys keep their action |
 | `Menu` | `Hidden` commands and additional `Items` (`SheetMenuItem`) of the context menu |

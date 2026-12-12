@@ -9,7 +9,7 @@ using MusselSheet.Languages;
 
 public sealed class MusselSheetOptions
 {
-    private readonly ConcurrentDictionary<string, DateRules> dates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DateRules Dates, TimeRules Times)> forms = new(StringComparer.Ordinal);
 
     private readonly ConditionalWeakTable<CultureInfo, ReadingRules> readings = [];
 
@@ -70,33 +70,60 @@ public sealed class MusselSheetOptions
 
     internal DayOfWeek FirstDayOfWeekFor(CultureInfo culture) => FindValue(culture, x => x.FirstDayOfWeek) ?? culture.DateTimeFormat.FirstDayOfWeek;
 
-    // Cached per culture, so configure the options before the first sheet is shown
-    internal DateRules DatesFor(CultureInfo culture) =>
-        dates.TryGetValue(culture.Name, out var rules) ? rules : AddDates(culture);
+    internal DateRules DatesFor(CultureInfo culture) => ReadingFor(culture).Dates;
 
     internal ReadingRules ReadingFor(CultureInfo culture)
     {
         if (!readings.TryGetValue(culture, out var reading))
         {
+            var editFormat = ReadingRules.LiteralSeparators(Find(culture, static x => x.EditDateFormat) ?? ReadingRules.EditFormat(culture));
             reading = ReadingRules.From(culture) with
             {
-                Dates = DatesFor(culture),
-                EditDateFormat = ReadingRules.LiteralSeparators(Find(culture, static x => x.EditDateFormat) ?? ReadingRules.EditFormat(culture)),
+                EditDateFormat = editFormat,
+                EditMonthNames = ReadingRules.MonthNamesFor(editFormat, culture),
                 DateFormat = DateFormatFor(culture),
                 Readings = Find(culture, static x => x.Readings),
                 DateReadings = Find(culture, static x => x.DateReadings)
             };
+            var (dates, times) = FormsFor(culture, reading);
+            reading = reading with { Dates = dates, Times = times };
             readings.AddOrUpdate(culture, reading);
         }
 
         return reading;
     }
 
-    private DateRules AddDates(CultureInfo culture) => dates.GetOrAdd(culture.Name, _ => new DateRules(
-        FindList(culture, static x => x.Eras),
-        Find(culture, static x => x.EraFirstYear),
-        FindList(culture, static x => x.DateForms)));
+    // Cached per culture, so configure the options before the first sheet is shown
+    private (DateRules Dates, TimeRules Times) FormsFor(CultureInfo culture, ReadingRules reading)
+    {
+        var names = culture.DateTimeFormat;
+        var key = String.Join('\n', [culture.Name, names.TimeSeparator, names.AMDesignator, names.PMDesignator, .. names.AbbreviatedMonthNames, .. names.MonthNames, .. names.AbbreviatedMonthGenitiveNames, .. names.MonthGenitiveNames]);
+        return forms.GetOrAdd(key, _ =>
+        {
+            var spellings = NameRules.From(names, x => CellInput.Normalize(x, CellKind.Date, reading), x => CellInput.Normalize(x, CellKind.Time, reading));
+            return (
+                new DateRules(FindList(culture, static x => x.Eras), Find(culture, static x => x.EraFirstYear), FindAll(culture, static x => x.DateForms), spellings),
+                new TimeRules(FindAll(culture, static x => x.TimeForms), spellings, names.TimeSeparator));
+        });
+    }
 
     private IList<T> FindList<T>(CultureInfo culture, Func<SheetCulture, IList<T>> pick) =>
         Find(culture, x => pick(x) is { Count: > 0 } list ? list : null) ?? [];
+
+    private List<string> FindAll(CultureInfo culture, Func<SheetCulture, IList<string>> pick)
+    {
+        var all = new List<string>();
+        for (var current = culture; ; current = current.Parent)
+        {
+            if (Cultures.TryGetValue(current.Name, out var settings))
+            {
+                all.AddRange(pick(settings));
+            }
+
+            if (current.Name.Length == 0)
+            {
+                return all;
+            }
+        }
+    }
 }

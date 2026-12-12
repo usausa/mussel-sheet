@@ -27,11 +27,13 @@ internal sealed record ReadingInfo(
     string Order,
     string EditDate,
     IReadOnlyList<string> Forms,
+    IReadOnlyList<string> TimeForms,
     IReadOnlyDictionary<string, string>? Readings,
     IReadOnlyDictionary<string, string>? DateReadings,
     IReadOnlyList<EraInfo> Eras,
     string? EraFirstYear,
-    string? EraFirstYearUnit);
+    string? EraFirstYearUnit,
+    IReadOnlyList<IReadOnlyList<string>>? Months);
 
 internal sealed record EraInfo(string Name, string ShortName, string Initial, string Start, int FirstYear);
 
@@ -275,11 +277,13 @@ internal static class SheetMapBuilder
         },
         rules.EditDateFormat,
         rules.Dates.Patterns,
+        rules.Times.Patterns,
         rules.Readings?.Characters,
         rules.DateReadings?.Characters,
         [.. rules.Dates.Eras.Select(static x => new EraInfo(x.Name, x.ShortName, x.Initial, x.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), x.FirstYear))],
         rules.Dates.FirstYear?.Text,
-        rules.Dates.FirstYear?.Unit);
+        rules.Dates.FirstYear?.Unit,
+        rules.EditMonthNames);
 
     private sealed class PatternComparer : IEqualityComparer<int[]>
     {

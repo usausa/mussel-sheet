@@ -25,6 +25,11 @@ public static class JapaneseLanguage
             "yy年M月d日",
             "M月d日"
         },
+        TimeForms =
+        {
+            "H時m分",
+            "H時m分s秒"
+        },
 
         // A Japanese IME types the hyphen key as the long-vowel mark, and '/' as the middle dot
         Readings = new SheetCharacterMap("ー‐―", "-"),

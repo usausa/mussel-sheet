@@ -19,7 +19,12 @@ internal static class BuiltInLanguages
 
     public static void AddTo(MusselSheetOptions options)
     {
-        options.Cultures[string.Empty] = new SheetCulture { Texts = SheetTexts.English };
+        options.Cultures[string.Empty] = new SheetCulture
+        {
+            Texts = SheetTexts.English,
+            DateForms = { "d MMM yyyy", "d/MMM/yyyy", "d MMM yy", "d/MMM/yy", "MMM d, yyyy", "MMM d, yy", "d MMM", "d/MMM", "MMM d", "MMM/d" },
+            TimeForms = { "h:mm tt", "h:mm:ss tt", "h tt" }
+        };
         options.Cultures["ja"] = JapaneseLanguage.CreateCulture();
     }
 

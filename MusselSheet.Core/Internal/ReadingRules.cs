@@ -16,6 +16,10 @@ internal sealed partial record ReadingRules(string DecimalSeparator, string Grou
 {
     public DateRules Dates { get; init; } = DateRules.None;
 
+    public TimeRules Times { get; init; } = TimeRules.None;
+
+    public IReadOnlyList<IReadOnlyList<string>>? EditMonthNames { get; init; }
+
     public SheetCharacterMap? Readings { get; init; }
 
     public SheetCharacterMap? DateReadings { get; init; }
@@ -101,6 +105,17 @@ internal sealed partial record ReadingRules(string DecimalSeparator, string Grou
         format.MonthGenitiveNames = Kept(own.MonthGenitiveNames, standard.MonthGenitiveNames, format.MonthGenitiveNames);
         format.AbbreviatedMonthGenitiveNames = Kept(own.AbbreviatedMonthGenitiveNames, standard.AbbreviatedMonthGenitiveNames, format.AbbreviatedMonthGenitiveNames);
         return CultureInfo.ReadOnly(clone);
+    }
+
+    public static IReadOnlyList<IReadOnlyList<string>>? MonthNamesFor(string format, CultureInfo culture)
+    {
+        if (!FormSyntax.HasMonthName(format))
+        {
+            return null;
+        }
+
+        var names = culture.DateTimeFormat;
+        return [[.. names.AbbreviatedMonthNames.Take(12)], [.. names.MonthNames.Take(12)], [.. names.AbbreviatedMonthGenitiveNames.Take(12)], [.. names.MonthGenitiveNames.Take(12)]];
     }
 
     private static string Kept(string own, string standard, string pinned) =>

@@ -73,7 +73,7 @@ The `Example` project shows the main features on Server and WebAssembly, a page 
 | **Structure** | Merged cells, frozen rows and columns, inserting and deleting rows and columns, undo and redo |
 | **Data** | Binding to objects, computed cells, C# callbacks for correcting, formatting and styling, and saving the design as JSON |
 | **Scale** | With a fixed `Width` and `Height`, only visible rows and columns are drawn; tested with 10,000 rows x 50 columns |
-| **Languages** | English and Japanese built in, others as data of the same shape; eras, date forms and character sets |
+| **Languages** | English and Japanese built in, others as data of the same shape; eras, date and time forms with month names and AM and PM, and character sets |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto; the core also runs without UI and with Native AOT |
 
 ## 📖 API

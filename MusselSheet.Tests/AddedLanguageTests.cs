@@ -39,6 +39,26 @@ public sealed class AddedLanguageTests : BunitContext
     }
 
     [Theory]
+    [InlineData("오후 3:30", 15, 30)]
+    [InlineData("오전 12:05", 0, 5)]
+    [InlineData("오후3:30", 15, 30)]
+    [InlineData("3:30 오후", 15, 30)]
+    [InlineData("3:30 PM", 15, 30)]
+    [InlineData("15:30", 15, 30)]
+    public void TheLanguageReadsItsOwnTimes(string text, int hour, int minute)
+    {
+        Assert.Equal(new TimeOnly(hour, minute), ReadTime("ko-KR", text));
+    }
+
+    [Theory]
+    [InlineData("ko-KR", "오후 13:30")]
+    [InlineData("ja-JP", "오후 3:30")]
+    public void ALanguagesTimeFormIsItsOwn(string culture, string text)
+    {
+        Assert.Null(ReadTime(culture, text));
+    }
+
+    [Theory]
     [InlineData("zh-TW", "令和7年11月5日")]
     [InlineData("zh-TW", "民國0年1月1日")]
     [InlineData("th-TH", "令和7年11月5日")]
@@ -206,7 +226,7 @@ public sealed class AddedLanguageTests : BunitContext
     {
         var sets = new[] { SheetCharacters.Fullwidth, SheetCharacters.Halfwidth, SheetCharacters.Alphanumeric, SheetCharacters.Digits, JapaneseCharacters.Hiragana, JapaneseCharacters.Katakana, JapaneseCharacters.HalfwidthKatakana };
         var root = new JsonObject();
-        foreach (var name in new[] { "ja-JP", "zh-TW", "th-TH", "ko-KR", "ar-SA" })
+        foreach (var name in new[] { "ja-JP", "zh-TW", "th-TH", "ko-KR", "ar-SA", "en-US", "fr-FR", "ru-RU" })
         {
             var culture = ReadingRules.Gregorian(TestLanguages.Culture(name));
             root[name] = JsonSerializer.SerializeToNode(SheetMapBuilder.Reading(Options.ReadingFor(culture)), SheetScriptJsonContext.Default.ReadingInfo);
@@ -220,6 +240,30 @@ public sealed class AddedLanguageTests : BunitContext
 
         root["sets"] = setNodes;
 
+        var dates = new[] { new DateOnly(2025, 1, 5), new DateOnly(2025, 5, 5), new DateOnly(2025, 11, 5) };
+        var named = TestLanguages.Options();
+        named.Cultures[string.Empty].EditDateFormat = "d MMMM yyyy";
+        var editNames = new JsonObject();
+        foreach (var name in new[] { "en-US", "fr-FR", "es-ES", "ca-ES", "ru-RU", "pl-PL", "el-GR" })
+        {
+            var culture = ReadingRules.Gregorian(TestLanguages.Culture(name));
+            var months = SheetMapBuilder.Reading(named.ReadingFor(culture)).Months!;
+            var texts = new JsonObject();
+            foreach (var format in new[] { "d MMMM yyyy", "MMMM yyyy", "d MMM yyyy", "MMM d, yyyy", "MMMM dd, yyyy", "MMMM 'de' yyyy", "dd.MMM" })
+            {
+                texts[format] = new JsonArray([.. dates.Select(x => (JsonNode?)JsonValue.Create(x.ToString(format, culture)))]);
+            }
+
+            editNames[name] = new JsonObject
+            {
+                ["months"] = new JsonArray([.. months.Select(static x => (JsonNode?)new JsonArray([.. x.Select(static y => (JsonNode?)JsonValue.Create(y))]))]),
+                ["texts"] = texts
+            };
+        }
+
+        root["editDates"] = new JsonArray([.. dates.Select(static x => (JsonNode?)JsonValue.Create(x.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))]);
+        root["editNames"] = editNames;
+
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
         var path = Path.Combine(TestPaths.Root, "MusselSheet.Tests", "js", "languages.json");
         if (Environment.GetEnvironmentVariable("MUSSELSHEET_UPDATE_FIXTURES") == "1")
@@ -228,6 +272,15 @@ public sealed class AddedLanguageTests : BunitContext
         }
 
         Assert.Equal(json, File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal));
+    }
+
+    private static TimeOnly? ReadTime(string culture, string text)
+    {
+        var info = ReadingRules.Gregorian(TestLanguages.Culture(culture));
+        var reading = Options.ReadingFor(info);
+        var context = new InputContext(info, Today, SheetTexts.English, info.DateTimeFormat.ShortDatePattern, reading);
+        var settings = new ResolvedCellSettings { Kind = CellKind.Time };
+        return CellInput.TryConvert(CellInput.Normalize(text, settings, reading), settings, context, out var value, out _) ? value as TimeOnly? : null;
     }
 
     private static DateOnly? ReadDate(string culture, string text)

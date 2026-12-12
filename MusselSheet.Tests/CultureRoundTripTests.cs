@@ -1,11 +1,15 @@
 namespace MusselSheet;
 
+using System.Text;
+
 using MusselSheet.Internal;
 
 // Every .NET culture must read back what the sheet writes, with no language registered
 public sealed class CultureRoundTripTests
 {
     private static readonly DateOnly Today = new(2026, 11, 6);
+
+    private static readonly MusselSheetOptions Named = NamedOptions();
 
     public static TheoryData<string> Cultures()
     {
@@ -60,6 +64,46 @@ public sealed class CultureRoundTripTests
         }
 
         AssertReadBack("12:30", time, context, new TimeOnly(12, 30));
+    }
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void MonthNamesAndDesignatorsWrittenByNetAreReadBack(string name)
+    {
+        var culture = ReadingRules.Gregorian(CultureInfo.GetCultureInfo(name));
+        var reading = Named.ReadingFor(culture);
+        var context = new InputContext(culture, Today, SheetTexts.English, reading.DateFormat, reading);
+        var (date, time, names) = (new ResolvedCellSettings { Kind = CellKind.Date }, new ResolvedCellSettings { Kind = CellKind.Time }, culture.DateTimeFormat);
+        foreach (var value in new[] { new DateOnly(2025, 11, 5), new DateOnly(2025, 5, 31), new DateOnly(2026, 1, 2) })
+        {
+            var i = value.Month - 1;
+            if (new[] { names.AbbreviatedMonthNames[i], names.MonthNames[i], names.AbbreviatedMonthGenitiveNames[i], names.MonthGenitiveNames[i] }.All(IsName))
+            {
+                AssertReadBack(CellText.Edit(value, date, culture, reading), date, context, value);
+                AssertReadBack(value.ToString("MMMM d, yyyy", culture), date, context, value);
+            }
+        }
+
+        if (IsName(names.AMDesignator) && IsName(names.PMDesignator))
+        {
+            AssertReadBack(new TimeOnly(15, 30).ToString("h:mm tt", culture), time, context, new TimeOnly(15, 30));
+            AssertReadBack(new TimeOnly(0, 5, 9).ToString("h:mm:ss tt", culture), time, context, new TimeOnly(0, 5, 9));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void AnEraFormatWritesTheMonthNamesNetWrites(string name)
+    {
+        var culture = ReadingRules.Gregorian(CultureInfo.GetCultureInfo(name));
+        var dates = new DateRules([new SheetEra("E", "E", "E", new DateOnly(1, 1, 1))], null, [], NameRules.None);
+        foreach (var value in new[] { new DateOnly(2025, 11, 5), new DateOnly(2025, 5, 31) })
+        {
+            foreach (var (era, plain) in new[] { ("d MMMM e", "d MMMM yyyy"), ("MMMM e", "MMMM yyyy"), ("d MMM e", "d MMM yyyy"), ("MMM d, e", "MMM d, yyyy"), ("MMMM 'de' e", "MMMM 'de' yyyy"), ("dddd MMMM e", "dddd MMMM yyyy"), ("dddd, MMMM dd e", "dddd, MMMM dd yyyy"), ("dd.MMM", "dd.MMM") })
+            {
+                Assert.Equal(value.ToString(plain, culture), dates.Format(value, era, culture));
+            }
+        }
     }
 
     [Theory]
@@ -140,6 +184,15 @@ public sealed class CultureRoundTripTests
         Assert.Contains("2025", sheet.GetText(0, 0), StringComparison.Ordinal);
         Assert.NotEqual(CalendarInfo.From(CultureInfo.GetCultureInfo("fa-IR"), DayOfWeek.Sunday).MonthNames[10], calendar.MonthNames[10]);
     }
+
+    private static MusselSheetOptions NamedOptions()
+    {
+        var options = new MusselSheetOptions();
+        options.Cultures[string.Empty].EditDateFormat = "d MMM yyyy";
+        return options;
+    }
+
+    private static bool IsName(string name) => name.EnumerateRunes().Any(Rune.IsLetter) && !name.EnumerateRunes().Any(Rune.IsDigit);
 
     private static (CultureInfo Culture, InputContext Context) Create(string name)
     {

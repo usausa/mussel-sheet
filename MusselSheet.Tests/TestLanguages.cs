@@ -29,7 +29,8 @@ internal static class TestLanguages
     public static SheetCulture Korean() => new()
     {
         Texts = new SheetTexts { Number = "숫자를 입력하세요.", CharacterSets = new Dictionary<string, string>(StringComparer.Ordinal) { ["digits"] = "숫자만 입력하세요." } },
-        DateForms = { "yyyy년 M월 d일", "M월 d일" }
+        DateForms = { "yyyy년 M월 d일", "M월 d일" },
+        TimeForms = { "tt h:mm" }
     };
 
     public static SheetCulture Arabic() => new()

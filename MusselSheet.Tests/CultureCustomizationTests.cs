@@ -78,6 +78,29 @@ public sealed class CultureCustomizationTests : BunitContext
     }
 
     [Theory]
+    [InlineData("en-US", "d MMM yyyy", "5 Nov 2025")]
+    [InlineData("en-US", "MMMM d, yyyy", "November 5, 2025")]
+    [InlineData("ru-RU", "d MMMM yyyy", "5 ноября 2025")]
+    [InlineData("ru-RU", "d MMM yyyy", "5 нояб. 2025")]
+    [InlineData("de-DE", "d/MMM/yyyy", "5/Nov./2025")]
+    public void AnEditFormatCanWriteMonthNamesTheLanguageReadsBack(string name, string format, string expected)
+    {
+        var options = new MusselSheetOptions();
+        options.Cultures[string.Empty].EditDateFormat = format;
+        var sheet = new Sheet(1, 1) { Culture = CultureInfo.GetCultureInfo(name), Options = options };
+        sheet.Range("A1").Configure(static c => c.Kind = CellKind.Date);
+        sheet.SetValue(0, 0, new DateOnly(2025, 11, 5));
+        var reading = options.ReadingFor(sheet.Culture);
+        var context = new InputContext(sheet.Culture, new DateOnly(2026, 11, 8), SheetTexts.English, reading.DateFormat, reading);
+        var settings = sheet.GetSettings(0, 0);
+        var text = sheet.GetEditText(0, 0);
+
+        Assert.Equal(expected, text);
+        Assert.Null(CellInput.Check(CellInput.Normalize(text, settings, reading), settings, context, out var value, out _));
+        Assert.Equal(new DateOnly(2025, 11, 5), value);
+    }
+
+    [Theory]
     [InlineData("yyyy\"년\" M\"월\" d\"일\"", "2025년 11월 5일")]
     [InlineData(@"yyyy\yM\md\d", "2025y11m5d")]
     public void AFormCanQuoteWithDoubleQuotesOrABackslash(string form, string text)
@@ -90,11 +113,31 @@ public sealed class CultureCustomizationTests : BunitContext
     }
 
     [Fact]
-    public void AFormWithAMonthOrDayNameIsLeftOut()
+    public void AFormWithADayNameIsLeftOut()
     {
-        var options = new MusselSheetOptions { Cultures = { ["en"] = new SheetCulture { DateForms = { "d MMM yyyy", "dddd d/M/yyyy", "d MM yyyy" } } } };
+        var withDayName = new MusselSheetOptions { Cultures = { ["en"] = new SheetCulture { DateForms = { "dddd d/M/yyyy", "d MM yyyy", "ddd MMM d" } } } };
+        var without = new MusselSheetOptions { Cultures = { ["en"] = new SheetCulture { DateForms = { "d MM yyyy" } } } };
 
-        Assert.Single(options.DatesFor(English).Patterns);
+        Assert.Equal(without.DatesFor(English).Patterns, withDayName.DatesFor(English).Patterns);
+    }
+
+    [Fact]
+    public void TheFormsOfTheCultureAndItsParentsAreAllRead()
+    {
+        var options = new MusselSheetOptions { Cultures = { ["en"] = new SheetCulture { DateForms = { "yyyy MMM d" }, TimeForms = { "H'h'mm" } }, ["en-US"] = new SheetCulture { DateForms = { "d.M.yyyy'x'" } } } };
+        var reading = options.ReadingFor(English);
+        var plain = new MusselSheetOptions().ReadingFor(English);
+
+        Assert.Equal(plain.Dates.Patterns, reading.Dates.Patterns.Skip(2));
+        Assert.Equal(plain.Times.Patterns, reading.Times.Patterns.Skip(1));
+        Assert.True(reading.Dates.TryRead("5.11.2025x", new DateOnly(2026, 11, 8), out var child));
+        Assert.True(reading.Dates.TryRead("2025 Nov 5", new DateOnly(2026, 11, 8), out var parent));
+        Assert.True(reading.Dates.TryRead("5 Nov 2025", new DateOnly(2026, 11, 8), out var shared));
+        Assert.True(reading.Times.TryRead("9h05", out var time));
+        Assert.Equal(new DateOnly(2025, 11, 5), child);
+        Assert.Equal(child, parent);
+        Assert.Equal(child, shared);
+        Assert.Equal(new TimeOnly(9, 5), time);
     }
 
     [Fact]
