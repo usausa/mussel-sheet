@@ -1416,6 +1416,27 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Log.First).ToHaveTextAsync("B8 Input: 4 → 3 (error: Enter an even number.)");
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACorrectionBackToTheShownTextKeepsShowingIt(string mode)
+    {
+        var sample = await OpenAsync("callbacks", mode);
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("ab-001");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.Cell(1, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("12800.4");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.Cell(7, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("6");
+        await sample.Keyboard.PressAsync("Enter");
+
+        await Expect(sample.Log.First).ToHaveTextAsync("B8 Input: 4 → 6");
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("AB-001");
+        await Expect(sample.Cell(1, 1)).ToHaveTextAsync("$12,800");
+    }
+
     [Fact]
     public async Task FormatDecorationsWork()
     {
@@ -2608,6 +2629,199 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.DispatchClipboardAsync("paste", "ホ");
         await sample.Page.WaitForTimeoutAsync(400);
         await Expect(sink).ToHaveValueAsync("ホ");
+    }
+
+    [Theory]
+    [InlineData("cancelEdit")]
+    [InlineData("setActiveCell")]
+    [InlineData("replaceSheet")]
+    public async Task CompletionWorksAgainAfterTheAppClosesTheEditDuringAComposition(string close)
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["autocomplete"]);
+        var sink = sample.Page.Locator(".script-harness .mussel-sheet-sink");
+        var cdp = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                const { controller, map } = window.script;
+                const filled = map(5);
+                filled.rules[0] = { kind: 'autocomplete', disabled: false, policy: 'stay', items: [{ value: 'ボールペン(黒)', text: 'ボールペン(黒)' }, { value: 'ホチキス', text: 'ホチキス' }] };
+                window.script.filled = filled;
+                controller.setMap(filled, [], 1);
+                controller.moveTo(1, 0);
+                controller.focus();
+            }
+            """);
+
+        await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "ぼ", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(sink).ToHaveValueAsync("ぼ");
+        await sample.Page.EvaluateAsync(
+            """
+            close => {
+                const { controller, filled } = window.script;
+                if (close === 'cancelEdit') {
+                    controller.cancelEdit();
+                } else if (close === 'setActiveCell') {
+                    controller.setActiveCell(2, 0);
+                } else {
+                    controller.setMap(filled, [], 2);
+                }
+            }
+            """,
+            close);
+        await sample.Keyboard.TypeAsync("ホ");
+
+        await Expect(sink).ToHaveValueAsync("ホチキス");
+    }
+
+    [Theory]
+    [InlineData("setActiveCell", 3)]
+    [InlineData("cancelEdit", 1)]
+    [InlineData("click", 3)]
+    public async Task ACompositionCommittedWhileTheEditClosesLeavesNothingForTheNextKey(string close, int row)
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["autocomplete"]);
+
+        var closed = await sample.Page.EvaluateAsync<string>(
+            """
+            async close => {
+                const { controller, sink, map, root } = window.script;
+                const filled = map(5);
+                filled.rules[0] = { kind: 'autocomplete', disabled: false, policy: 'stay', items: [{ value: 'ボールペン(黒)', text: 'ボールペン(黒)' }, { value: 'ホチキス', text: 'ホチキス' }] };
+                controller.setMap(filled, [], 1);
+                controller.moveTo(1, 0);
+                controller.focus();
+                const native = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+                const composition = { open: false, committing: false, newest: '' };
+                Object.defineProperty(sink, 'value', {
+                    configurable: true,
+                    get() {
+                        return native.get.call(this);
+                    },
+                    set(value) {
+                        if (composition.committing) {
+                            composition.newest = value;
+                            return;
+                        }
+                        const committed = native.get.call(this);
+                        if (composition.open && (value !== committed)) {
+                            composition.open = false;
+                            composition.committing = true;
+                            composition.newest = value;
+                            this.dispatchEvent(new CompositionEvent('compositionend', { data: committed, bubbles: true }));
+                            this.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: committed, isComposing: false, bubbles: true }));
+                            composition.committing = false;
+                            value = composition.newest;
+                        }
+                        native.set.call(this, value);
+                    },
+                });
+                const pending = new Set();
+                const clear = window.clearTimeout;
+                window.clearTimeout = id => {
+                    pending.delete(id);
+                    clear(id);
+                };
+                const schedule = controller.scheduleSuggest;
+                controller.scheduleSuggest = function () {
+                    schedule.call(this);
+                    pending.add(this.suggestTimer);
+                };
+                sink.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true }));
+                native.set.call(sink, 'ボ');
+                sink.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'ボ', isComposing: true, bubbles: true }));
+                composition.open = true;
+                if (close === 'setActiveCell') {
+                    controller.setActiveCell(3, 0);
+                } else if (close === 'cancelEdit') {
+                    controller.cancelEdit();
+                } else {
+                    const line = document.createElement('div');
+                    line.className = 'mussel-sheet-row';
+                    line.dataset.r = '3';
+                    const cell = document.createElement('div');
+                    cell.className = 'mussel-sheet-cell';
+                    cell.dataset.c = '0';
+                    line.append(cell);
+                    root.querySelector('.mussel-sheet-content').append(line);
+                    cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+                }
+                await new Promise(resolve => setTimeout(resolve, 0));
+                return JSON.stringify({ state: controller.state, sink: sink.value, composing: controller.composing, popup: controller.popupKind, pending: pending.size });
+            }
+            """,
+            close);
+        await sample.Keyboard.TypeAsync("x");
+        var typed = await sample.Page.EvaluateAsync<string>("() => JSON.stringify([window.script.controller.state, window.script.sink.value, window.script.controller.row, window.script.controller.col])");
+
+        Assert.Equal("""{"state":"ready","sink":"","composing":false,"popup":null,"pending":0}""", closed);
+        Assert.Equal($"""["input","x",{row},0]""", typed);
+    }
+
+    [Fact]
+    public async Task TheCompositionOrdersOfFirefoxAndSafariCompleteFromTheProviderAndStayAtTheLimit()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["autocomplete", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, sink, map, answer, callsOf } = window.script;
+                const filled = map(5);
+                filled.rules[0] = { kind: 'autocomplete', disabled: false, policy: 'stay', suggest: true };
+                filled.rules[1] = { kind: 'text', disabled: false, policy: 'stay', autoAdvance: true, maxLength: 3 };
+                controller.setMap(filled, [], 1);
+                const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+                const key = (name, composing) => sink.dispatchEvent(new KeyboardEvent('keydown', { key: name, keyCode: 229, isComposing: composing, bubbles: true, cancelable: true }));
+                const input = (type, text, composing) => sink.dispatchEvent(new InputEvent('input', { inputType: type, data: text, isComposing: composing, bubbles: true }));
+                const composition = (type, text) => sink.dispatchEvent(new CompositionEvent(type, { data: text, bubbles: true }));
+                const compose = (text, order) => {
+                    key('Process', false);
+                    composition('compositionstart', '');
+                    composition('compositionupdate', text);
+                    sink.value = text;
+                    input('insertCompositionText', text, true);
+                    if (order === 'safari') {
+                        input('deleteCompositionText', null, true);
+                        input('insertFromComposition', text, true);
+                        composition('compositionend', text);
+                        key('Enter', false);
+                        return;
+                    }
+                    key('Process', true);
+                    input('insertCompositionText', text, true);
+                    composition('compositionend', text);
+                    if (order === 'firefox') {
+                        input('insertCompositionText', text, false);
+                    }
+                };
+                const result = {};
+                let asked = 0;
+                for (const order of ['chrome', 'firefox', 'safari']) {
+                    controller.moveTo(1, 0);
+                    compose('ボ', order);
+                    asked++;
+                    while (callsOf('GetSuggestionsAsync').length < asked) {
+                        await wait(10);
+                    }
+                    answer('GetSuggestionsAsync', ['ボールペン(黒)', 'ボールペン(赤)']);
+                    await wait(0);
+                    const completed = [sink.value, sink.selectionStart, sink.selectionEnd, controller.popupIndex];
+                    controller.cancelEdit();
+                    controller.moveTo(1, 1);
+                    compose('１２３', order);
+                    result[order] = [completed, [controller.state, controller.row, controller.col, sink.value]];
+                    controller.cancelEdit();
+                }
+                result.commits = callsOf('CommitAsync').length;
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"chrome":[["ボールペン(黒)",1,8,0],["input",1,1,"１２３"]],"firefox":[["ボールペン(黒)",1,8,0],["input",1,1,"１２３"]],"safari":[["ボールペン(黒)",1,8,0],["input",1,1,"１２３"]],"commits":0}""", result);
     }
 
     [Fact]

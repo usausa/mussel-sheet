@@ -1760,6 +1760,7 @@ class SheetController {
         this.goneWhileWaiting = false;
         this.compositionEndAt = -Infinity;
         this.inserting = false;
+        this.finishing = false;
         this.composing = false;
         this.completion = null;
         this.completable = false;
@@ -2160,6 +2161,10 @@ class SheetController {
     }
 
     onInput(e) {
+        if (this.finishing) {
+            return;
+        }
+
         if (this.map.isEmpty) {
             this.sink.value = '';
             return;
@@ -2224,7 +2229,7 @@ class SheetController {
                 break;
             case 'autocomplete':
                 if (!e?.isComposing) {
-                    this.followSuggestInput(typed);
+                    this.followSuggestInput(typed || (e?.inputType === 'insertCompositionText'));
                     this.scheduleSuggest();
                 }
                 break;
@@ -2253,6 +2258,10 @@ class SheetController {
     }
 
     onCompositionEnd() {
+        if (this.finishing) {
+            return;
+        }
+
         this.composing = false;
         this.compositionEndAt = performance.now();
         if (this.isEditing() && this.currentRule().kind === 'autocomplete') {
@@ -3992,7 +4001,10 @@ class SheetController {
     finishEdit() {
         this.closePopup();
         this.applyFont(null);
+        this.finishing = true;
         this.sink.value = '';
+        this.finishing = false;
+        this.composing = false;
         this.sink.placeholder = '';
         this.sink.classList.remove('mussel-sheet-editing', 'mussel-sheet-invalid');
         this.sink.removeAttribute('title');
