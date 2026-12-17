@@ -264,6 +264,8 @@ public sealed partial class MusselSheetView : IAsyncDisposable
 
     internal int SheetGeneration { get; private set; }
 
+    internal ScriptShiftLog ShiftLog { get; } = new();
+
     internal bool DrawsRowHeaders => HeaderWidth > 0;
 
     [Inject]
@@ -425,6 +427,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
             layoutVersion = -1;
             history.Clear();
             pendingShifts.Clear();
+            ShiftLog.Restart();
         }
 
         history.Limit = UndoLimit;
@@ -527,6 +530,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
         if (((ownStructure == 0) || historyShifts) && (ShiftOf(e) is { } shift))
         {
             pendingShifts.Add(shift);
+            ShiftLog.Add(shift);
         }
     }
 

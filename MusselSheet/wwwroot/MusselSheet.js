@@ -108,8 +108,8 @@ let noteSequence = 0;
 
 const SHORTCUT_PREFIX = IS_MAC ? '⌘' : 'Ctrl+';
 
-export function attach(root, dotnet, options, map, language, generation) {
-    return new SheetController(root, dotnet, options, map, language, generation);
+export function attach(root, dotnet, options, map, language, generation, version) {
+    return new SheetController(root, dotnet, options, map, language, generation, version);
 }
 
 // ---- Input normalization and quick validation (same rules as C# CellInput; change both together) ----
@@ -1368,11 +1368,14 @@ export function menuKind(range, size) {
 export function menuEntries(kind, range, size, options, editable, messages) {
     const rows = range.bottom - range.top + 1;
     const cols = range.right - range.left + 1;
+    const pasteRows = options.allowInsertRows && kind !== 'column';
     const groups = [
         [
             { action: 'cut', label: messages.menuCut, key: `${SHORTCUT_PREFIX}X`, disabled: !editable },
             { action: 'copy', label: messages.menuCopy, key: `${SHORTCUT_PREFIX}C`, disabled: false },
             { action: 'paste', label: messages.menuPaste, key: `${SHORTCUT_PREFIX}V`, disabled: !editable },
+            pasteRows && { action: 'pasteRowsAbove', label: messages.menuPasteRowsAbove, disabled: !editable },
+            pasteRows && { action: 'pasteRowsBelow', label: messages.menuPasteRowsBelow, disabled: !editable },
         ],
         kind === 'column' ? [] : [
             options.allowInsertRows && { action: 'insertRowsAbove', label: fill(messages.menuInsertRowsAbove, rows), disabled: false },
@@ -1716,7 +1719,7 @@ export function comboOf(k) {
 // AltGr arrives as Ctrl+Alt, but it types a character
 function keyInfo(e) {
     const altGraph = e.getModifierState?.('AltGraph') ?? false;
-    return { key: e.key, shift: e.shiftKey, ctrl: (e.ctrlKey || e.metaKey) && !altGraph, alt: e.altKey && !altGraph, replay: false };
+    return { key: e.key, shift: e.shiftKey, ctrl: (e.ctrlKey || e.metaKey) && !altGraph, alt: e.altKey && !altGraph, repeat: e.repeat, replay: false };
 }
 
 function showFloating(element) {
@@ -1736,7 +1739,7 @@ function hideFloating(element) {
 // ---- Input handling ----
 
 class SheetController {
-    constructor(root, dotnet, options, map, language, generation) {
+    constructor(root, dotnet, options, map, language, generation, version) {
         this.root = root;
         this.dotnet = dotnet;
         this.viewport = root.querySelector('.mussel-sheet-viewport');
@@ -1746,6 +1749,7 @@ class SheetController {
         this.language = compileLanguage(language);
         this.map = new SheetMap(map, this.language);
         this.generation = generation;
+        this.version = version;
         this.waitShifts = [];
         this.waitRead = false;
         this.state = READY;
@@ -1900,11 +1904,12 @@ class SheetController {
     // ---- Called from C# ----
 
     // Rows and columns the app inserted or deleted move the active cell, the selection and the text being typed
-    setMap(map, shifts = [], generation = this.generation) {
+    setMap(map, shifts = [], generation = this.generation, version = this.version) {
         this.closeMenu();
         this.map = new SheetMap(map, this.language);
         const replaced = generation !== this.generation;
         this.generation = generation;
+        this.version = version;
         if (replaced || (shifts.length > 0)) {
             this.clearCopy();
         }
@@ -2334,7 +2339,7 @@ class SheetController {
             return () => {
                 const target = this.rangeAfterWait(range, mark);
                 if (target && !this.movedWhileRead()) {
-                    this.sendChange('CutRangeAsync', target.top, target.left, target.bottom, target.right, this.generation);
+                    this.sendChange('CutRangeAsync', target.top, target.left, target.bottom, target.right, this.version);
                 }
             };
         }
@@ -2347,7 +2352,7 @@ class SheetController {
         return () => {
             const target = this.cellAfterWait(cell, mark);
             if (!target.lost && !this.movedWhileRead()) {
-                this.sendChange('CutAsync', target.r, target.c, this.generation);
+                this.sendChange('CutAsync', target.r, target.c, this.version);
             }
         };
     }
@@ -2389,7 +2394,7 @@ class SheetController {
         this.pasteText(text);
     }
 
-    pasteText(text) {
+    pasteText(text, insert = null) {
         if (this.state !== READY || this.map.isEmpty || !text) {
             return;
         }
@@ -2399,7 +2404,9 @@ class SheetController {
             return;
         }
 
-        if (this.hasRange() || table.length > 1 || table[0].length > 1) {
+        if (insert) {
+            this.pasteRows(text, insert === 'below');
+        } else if (this.hasRange() || table.length > 1 || table[0].length > 1) {
             this.pasteRange(text);
         } else {
             this.paste(clipboardCell(text, this.currentRule().multiline));
@@ -2410,7 +2417,7 @@ class SheetController {
     copyCell(e, cut = false) {
         const range = { top: this.row, left: this.col };
         const cell = this.cellElement(this.row, this.col);
-        if (cell && ((this.changing === 0) || !hasAsyncClipboard())) {
+        if (cell && this.drawnIsCurrent() && ((this.changing === 0) || !hasAsyncClipboard())) {
             const text = cell.dataset.edit ?? cell.textContent;
             e.clipboardData.setData('text/plain', copiedCell(text));
             e.clipboardData.setData('text/html', this.htmlOf([[text]], range));
@@ -2445,11 +2452,11 @@ class SheetController {
 
     readRange(range) {
         this.waitRead = true;
-        return this.dotnet.invokeMethodAsync('GetRangeTextAsync', range.top, range.left, range.bottom, range.right);
+        return this.dotnet.invokeMethodAsync('GetRangeTextAsync', range.top, range.left, range.bottom, range.right, this.version);
     }
 
     renderedValues(range, stale = false) {
-        if ((this.changing > 0) && !stale) {
+        if (!this.drawnIsCurrent() || ((this.changing > 0) && !stale)) {
             return null;
         }
 
@@ -2494,7 +2501,15 @@ class SheetController {
     pasteRange(text) {
         const range = this.selectionRange();
         this.runAndSelect(
-            () => this.dotnet.invokeMethodAsync('PasteRangeAsync', range.top, range.left, range.bottom, range.right, DotNet.createJSStreamReference(new TextEncoder().encode(text)), this.generation),
+            () => this.dotnet.invokeMethodAsync('PasteRangeAsync', range.top, range.left, range.bottom, range.right, DotNet.createJSStreamReference(new TextEncoder().encode(text)), this.version),
+            null);
+    }
+
+    pasteRows(text, below) {
+        const range = this.selectionRange();
+        this.clearCopy();
+        this.runAndSelect(
+            () => this.dotnet.invokeMethodAsync('PasteRowsAsync', range.top, range.left, range.bottom, range.right, below, DotNet.createJSStreamReference(new TextEncoder().encode(text)), this.version),
             null);
     }
 
@@ -2530,7 +2545,7 @@ class SheetController {
         const active = { r: this.row, c: this.col };
         this.clearCopy();
         this.runAndSelect(
-            () => this.dotnet.invokeMethodAsync('AutoFillAsync', source.top, source.left, source.bottom, source.right, whole.top, whole.left, whole.bottom, whole.right, toggle, this.generation),
+            () => this.dotnet.invokeMethodAsync('AutoFillAsync', source.top, source.left, source.bottom, source.right, whole.top, whole.left, whole.bottom, whole.right, toggle, this.version),
             active);
     }
 
@@ -2564,7 +2579,7 @@ class SheetController {
 
         if (this.opts.commitMode === 'optimistic' || !result.ok) {
             const [inline, data] = textArgs(text);
-            this.sendChange('PasteAsync', row, col, inline, true, data, this.generation);
+            this.sendChange('PasteAsync', row, col, inline, true, data, this.version);
             return;
         }
 
@@ -2574,7 +2589,7 @@ class SheetController {
         let response;
         try {
             const [inline, data] = textArgs(text);
-            response = await this.answered(this.dotnet.invokeMethodAsync('PasteAsync', row, col, inline, false, data, this.generation));
+            response = await this.answered(this.dotnet.invokeMethodAsync('PasteAsync', row, col, inline, false, data, this.version));
         } catch {
             response = { ok: false, error: this.map.messages.canceled, stored: false };
         }
@@ -2595,7 +2610,7 @@ class SheetController {
             const current = this.currentRule();
             if (current.policy !== 'revert') {
                 const [inline, data] = textArgs(text);
-                this.sendChange('PasteAsync', this.row, this.col, inline, true, data, this.generation);
+                this.sendChange('PasteAsync', this.row, this.col, inline, true, data, this.version);
             }
             return;
         }
@@ -2631,7 +2646,7 @@ class SheetController {
         const combo = comboOf(k);
         if (table && Object.hasOwn(table, combo)) {
             const command = table[combo];
-            return command ? this.runCommand(command) : false;
+            return command ? this.runCommand(command, k.repeat) : false;
         }
 
         return this.builtinKey(k);
@@ -2660,9 +2675,9 @@ class SheetController {
     }
 
     // The browser's default action would be the pressed key's, so the command's key runs like a replayed one
-    runCommand(name) {
+    runCommand(name, repeat) {
         const key = COMMAND_KEYS[name];
-        return key ? this.builtinKey({ key: key.key, shift: !!key.shift, ctrl: !!key.ctrl, alt: !!key.alt, replay: true }) : false;
+        return key ? this.builtinKey({ key: key.key, shift: !!key.shift, ctrl: !!key.ctrl, alt: !!key.alt, repeat, replay: true }) : false;
     }
 
     readyKey(k) {
@@ -2755,7 +2770,7 @@ class SheetController {
                 } else if (this.opts.readyEnter === 'edit' && this.canOpenCustom(rule)) {
                     this.openCustom();
                 } else {
-                    this.enterMove(k.shift);
+                    this.enterMove(k.shift, !k.repeat);
                 }
                 return true;
             case 'Tab':
@@ -2789,9 +2804,9 @@ class SheetController {
             case 'Delete':
                 if (this.hasRange()) {
                     const range = this.selectionRange();
-                    this.sendChange('ClearRangeAsync', range.top, range.left, range.bottom, range.right, this.generation);
+                    this.sendChange('ClearRangeAsync', range.top, range.left, range.bottom, range.right, this.version);
                 } else if (!rule.disabled) {
-                    this.sendChange('ClearAsync', this.row, this.col, this.generation);
+                    this.sendChange('ClearAsync', this.row, this.col, this.version);
                 }
                 return true;
             case 'Backspace':
@@ -2802,7 +2817,7 @@ class SheetController {
             case ' ':
                 if (rule.kind === 'check') {
                     if (!rule.disabled) {
-                        this.sendChange('ToggleAsync', this.row, this.col, this.generation);
+                        this.sendChange('ToggleAsync', this.row, this.col, this.version);
                     }
                     return true;
                 }
@@ -2865,7 +2880,7 @@ class SheetController {
                     this.commitInPlace();
                     return true;
                 }
-                this.commit(() => this.enterMove(k.shift));
+                this.commit(() => this.enterMove(k.shift, !k.repeat));
                 return true;
             case 'Tab':
                 if (this.leavesOnTab(k.shift)) {
@@ -3112,7 +3127,7 @@ class SheetController {
         // Only an input cell adds a row, never a read-only cell or label, even with no input cell below
         if (next) {
             this.moveTo(next.r, next.c);
-        } else if (!back && allowAdd && this.opts.lastRowEnter === 'add' && !this.cyclesInGroup() && !this.map.isDisabled(this.row, this.col)) {
+        } else if (!back && allowAdd && this.opts.lastRowEnter === 'add' && (direction === 'down' || this.opts.rowEnd === 'next') && !this.cyclesInGroup() && !this.map.isDisabled(this.row, this.col)) {
             this.addRow();
         }
     }
@@ -3162,12 +3177,13 @@ class SheetController {
         const row = this.row;
         const col = this.col;
         this.clearCopy();
+        const mark = this.markWait();
         this.setState(COMMITTING);
         this.updateSink();
         let added = false;
         try {
             // C# runs this after the commits sent before it, so undo sees the commit first, then the row add
-            added = await this.answered(this.dotnet.invokeMethodAsync('AddRowFromScriptAsync', row, col, this.generation));
+            added = await this.answered(this.dotnet.invokeMethodAsync('AddRowFromScriptAsync', row, col, this.version));
         } catch {
             added = false;
         }
@@ -3179,7 +3195,8 @@ class SheetController {
         this.setState(READY);
         this.updateSink();
         // C# sends the updated sheet map before returning, so the new row is already known here
-        if (added && this.row === row && this.col === col) {
+        const moved = this.cellAfterWait({ r: row, c: col }, mark);
+        if (added && !moved.lost && this.row === moved.r && this.col === moved.c) {
             this.enterMove(false, false);
         }
         this.replay();
@@ -3354,7 +3371,7 @@ class SheetController {
         this.updateSink();
         let result = null;
         try {
-            result = await this.answered(this.dotnet.invokeMethodAsync(method, ...args, this.generation));
+            result = await this.answered(this.dotnet.invokeMethodAsync(method, ...args, this.version));
         } catch {
             result = null;
         }
@@ -3396,7 +3413,7 @@ class SheetController {
         this.updateSink();
         let target = null;
         try {
-            target = await this.answered(this.dotnet.invokeMethodAsync('FindEdgeAsync', from.r, from.c, direction));
+            target = await this.answered(this.dotnet.invokeMethodAsync('FindEdgeAsync', from.r, from.c, direction, this.version));
         } catch {
             target = null;
         }
@@ -3801,7 +3818,7 @@ class SheetController {
             }
             this.notified = key;
             const range = this.selectionRange();
-            this.send('OnActiveCellChangedAsync', this.row, this.col, range.top, range.left, range.bottom, range.right);
+            this.send('OnActiveCellChangedAsync', this.row, this.col, range.top, range.left, range.bottom, range.right, this.version);
         }, ACTIVE_NOTIFY_DELAY_MS);
     }
 
@@ -3848,7 +3865,7 @@ class SheetController {
 
     textAtOnce(row, col) {
         const cell = this.cellElement(row, col);
-        return cell && (this.changing === 0) ? (cell.dataset.edit ?? cell.textContent) : null;
+        return cell && (this.changing === 0) && this.drawnIsCurrent() ? (cell.dataset.edit ?? cell.textContent) : null;
     }
 
     // Keys and calls that arrive while C# answers wait as during a commit
@@ -3874,12 +3891,12 @@ class SheetController {
 
     readText(row, col) {
         const cell = this.cellElement(row, col);
-        if (cell && (this.changing === 0)) {
+        if (cell && (this.changing === 0) && this.drawnIsCurrent()) {
             return Promise.resolve(cell.dataset.edit ?? cell.textContent);
         }
 
         this.waitRead = true;
-        return this.dotnet.invokeMethodAsync('GetEditTextAsync', row, col);
+        return this.dotnet.invokeMethodAsync('GetEditTextAsync', row, col, this.version);
     }
 
     // Checks in JS, then moves and sends without waiting, or waits for C# if set; forceOptimistic is for leaving
@@ -3905,7 +3922,7 @@ class SheetController {
             // Send the commit before moving, so a move that adds a row is recorded after it
             this.finishEdit();
             const [inline, data] = textArgs(text);
-            this.sendChange('CommitAsync', row, col, inline, true, false, data, this.generation);
+            this.sendChange('CommitAsync', row, col, inline, true, false, data, this.version);
             moveAction?.();
             return;
         }
@@ -3918,7 +3935,7 @@ class SheetController {
         let response;
         try {
             const [inline, data] = textArgs(text);
-            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, advance, data, this.generation));
+            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, advance, data, this.version));
         } catch {
             response = { ok: false, error: this.map.messages.canceled, stored: false };
         }
@@ -3976,7 +3993,7 @@ class SheetController {
         this.updateSink();
         let target = null;
         try {
-            target = await this.answered(this.dotnet.invokeMethodAsync('UndoFromScriptAsync', redo, this.generation));
+            target = await this.answered(this.dotnet.invokeMethodAsync('UndoFromScriptAsync', redo, this.version));
         } catch {
             target = null;
         }
@@ -4191,7 +4208,7 @@ class SheetController {
             const seq = ++this.suggestSeq;
             let result = null;
             try {
-                result = await this.dotnet.invokeMethodAsync('GetSuggestionsAsync', row, col, query);
+                result = await this.dotnet.invokeMethodAsync('GetSuggestionsAsync', row, col, query, this.version);
             } catch {
                 result = null;
             }
@@ -4707,7 +4724,7 @@ class SheetController {
         this.drop.hidden = true;
         let opened = false;
         try {
-            opened = await this.answered(this.dotnet.invokeMethodAsync('OpenCustomEditorAsync', this.row, this.col));
+            opened = await this.answered(this.dotnet.invokeMethodAsync('OpenCustomEditorAsync', this.row, this.col, this.version));
         } catch {
             opened = false;
         }
@@ -4777,7 +4794,7 @@ class SheetController {
                     return;
                 }
                 e.preventDefault();
-                this.commitCustom(() => this.enterMove(back));
+                this.commitCustom(() => this.enterMove(back, !e.repeat));
                 break;
             case 'Tab':
                 e.preventDefault();
@@ -4917,6 +4934,10 @@ class SheetController {
         e.preventDefault();
         if (byKey && this.menuOpen) {
             // The browser follows a keyboard-opened menu with a contextmenu event of its own; ignore it
+            return;
+        }
+
+        if (!onActive && !this.drawnIsCurrent()) {
             return;
         }
 
@@ -5131,9 +5152,15 @@ class SheetController {
             case 'paste':
                 this.menuPaste();
                 break;
+            case 'pasteRowsAbove':
+                this.menuPaste('above');
+                break;
+            case 'pasteRowsBelow':
+                this.menuPaste('below');
+                break;
             case 'app': {
                 const range = this.selectionRange();
-                this.sendChange('OnMenuItemAsync', entry.name, range.top, range.left, range.bottom, range.right, this.row, this.col, this.generation);
+                this.sendChange('OnMenuItemAsync', entry.name, range.top, range.left, range.bottom, range.right, this.row, this.col, this.version);
                 break;
             }
             default:
@@ -5174,7 +5201,7 @@ class SheetController {
     }
 
     // Reading the clipboard needs permission; when it cannot be read, the user is told to press Ctrl+V
-    async menuPaste() {
+    async menuPaste(insert = null) {
         const generation = this.generation;
         let text = null;
         try {
@@ -5188,11 +5215,11 @@ class SheetController {
         }
 
         if (text === null) {
-            this.notice(this.map.messages.menuPasteFailed);
+            this.notice(insert ? this.map.messages.menuPasteRowsFailed : this.map.messages.menuPasteFailed);
             return;
         }
 
-        this.pasteText(text);
+        this.pasteText(text, insert);
     }
 
     // C# applies the change and sends the map before returning the range; queued keys replay after it
@@ -5205,7 +5232,7 @@ class SheetController {
         this.updateSink();
         let result = null;
         try {
-            result = await this.answered(this.dotnet.invokeMethodAsync('ChangeStructureAsync', action, range.top, range.left, range.bottom, range.right, row, col, this.generation));
+            result = await this.answered(this.dotnet.invokeMethodAsync('ChangeStructureAsync', action, range.top, range.left, range.bottom, range.right, row, col, this.version));
         } catch {
             result = null;
         }
@@ -5263,12 +5290,16 @@ class SheetController {
             if (cell) {
                 const row = Number(cell.closest('.mussel-sheet-row').dataset.r);
                 const col = Number(cell.dataset.c);
-                this.commitCustom(() => this.moveTo(row, col));
+                this.commitCustom(this.drawnIsCurrent() ? () => this.moveTo(row, col) : null);
             }
             return;
         }
 
         this.focus();
+        if (!this.drawnIsCurrent()) {
+            return;
+        }
+
         const head = this.headerAt(e.target);
         if (head) {
             this.onHeaderDown(head, e.shiftKey);
@@ -5300,7 +5331,7 @@ class SheetController {
                     const target = this.cellAfterWait({ r: row, c: col }, mark);
                     this.moveTo(target.r, target.c);
                     if (!target.lost) {
-                        this.sendChange('ToggleAsync', target.r, target.c, this.generation);
+                        this.sendChange('ToggleAsync', target.r, target.c, this.version);
                     }
                 });
             }
@@ -5318,7 +5349,7 @@ class SheetController {
 
         this.moveTo(row, col);
         if (toggle) {
-            this.sendChange('ToggleAsync', row, col, this.generation);
+            this.sendChange('ToggleAsync', row, col, this.version);
             return;
         }
         this.startDrag('cells');
@@ -5469,7 +5500,7 @@ class SheetController {
                 const source = this.fillSource();
                 const active = { r: this.row, c: this.col };
                 this.clearCopy();
-                this.runAndSelect(() => this.dotnet.invokeMethodAsync('AutoFillDownAsync', source.top, source.left, source.bottom, source.right, this.generation), active);
+                this.runAndSelect(() => this.dotnet.invokeMethodAsync('AutoFillDownAsync', source.top, source.left, source.bottom, source.right, this.version), active);
             }
             return;
         }
@@ -5481,7 +5512,7 @@ class SheetController {
 
         const row = Number(cell.closest('.mussel-sheet-row').dataset.r);
         const col = Number(cell.dataset.c);
-        if (row !== this.row || col !== this.col) {
+        if (!this.drawnIsCurrent() || row !== this.row || col !== this.col) {
             return;
         }
 
@@ -5594,6 +5625,10 @@ class SheetController {
 
     canEdit(rule) {
         return !rule.disabled && rule.kind !== 'check' && rule.kind !== 'custom';
+    }
+
+    drawnIsCurrent() {
+        return Number(this.content.dataset.version) === this.version;
     }
 
     cellElement(row, col) {

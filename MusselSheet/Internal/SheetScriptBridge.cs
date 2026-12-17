@@ -17,108 +17,124 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
     }
 
     [JSInvokable]
-    public Task OnMenuItemAsync(string name, int top, int left, int bottom, int right, int row, int column, int generation) =>
-        RunCurrentAsync(generation, () => view.OnMenuItemAsync(name, top, left, bottom, right, row, column));
+    public Task OnMenuItemAsync(string name, int top, int left, int bottom, int right, int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right, ref row, ref column), () => view.OnMenuItemAsync(name, top, left, bottom, right, row, column));
 
     [JSInvokable]
-    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, bool advance, IJSStreamReference? data, int generation) =>
-        RunCurrentAsync(generation, data, Rejected, async () =>
+    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, bool advance, IJSStreamReference? data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
             return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.CommitAsync(row, column, value, optimistic, advance).ConfigureAwait(true));
         });
 
     [JSInvokable]
-    public Task<JsonElement> ClearAsync(int row, int column, int generation) =>
-        RunCurrentAsync(generation, Rejected, async () => SheetScriptJson.ToElement(await view.ClearAsync(row, column).ConfigureAwait(true)));
+    public Task<JsonElement> ClearAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () => SheetScriptJson.ToElement(await view.ClearAsync(row, column).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<JsonElement> PasteAsync(int row, int column, string? text, bool optimistic, IJSStreamReference? data, int generation) =>
-        RunCurrentAsync(generation, data, Rejected, async () =>
+    public Task<JsonElement> PasteAsync(int row, int column, string? text, bool optimistic, IJSStreamReference? data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
             return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.PasteAsync(row, column, value, optimistic).ConfigureAwait(true));
         });
 
     [JSInvokable]
-    public Task<JsonElement> CutAsync(int row, int column, int generation) =>
-        RunCurrentAsync(generation, Rejected, async () => SheetScriptJson.ToElement(await view.CutAsync(row, column).ConfigureAwait(true)));
+    public Task<JsonElement> CutAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () => SheetScriptJson.ToElement(await view.CutAsync(row, column).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<JsonElement> PasteRangeAsync(int top, int left, int bottom, int right, IJSStreamReference data, int generation) =>
-        RunCurrentAsync(generation, data, static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.PasteRangeAsync(top, left, bottom, right, data).ConfigureAwait(true)));
+    public Task<JsonElement> PasteRangeAsync(int top, int left, int bottom, int right, IJSStreamReference data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.PasteRangeAsync(top, left, bottom, right, data).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task ClearRangeAsync(int top, int left, int bottom, int right, int generation) =>
-        RunCurrentAsync(generation, () => view.ClearRangeAsync(top, left, bottom, right));
+    public Task<JsonElement> PasteRowsAsync(int top, int left, int bottom, int right, bool below, IJSStreamReference data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.PasteRowsAsync(top, left, bottom, right, below, data).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task CutRangeAsync(int top, int left, int bottom, int right, int generation) =>
-        RunCurrentAsync(generation, () => view.CutRangeAsync(top, left, bottom, right));
+    public Task ClearRangeAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), () => view.ClearRangeAsync(top, left, bottom, right));
 
     [JSInvokable]
-    public Task<JsonElement> GetRangeTextAsync(int top, int left, int bottom, int right) =>
-        RunAsync(() => Task.FromResult(SheetScriptJson.ToElement(view.GetRangeText(top, left, bottom, right))));
+    public Task CutRangeAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), () => view.CutRangeAsync(top, left, bottom, right));
 
     [JSInvokable]
-    public Task<JsonElement> FillAsync(int top, int left, int bottom, int right, string? text, IJSStreamReference? data, int generation) =>
-        RunCurrentAsync(generation, data, static () => SheetScriptJson.Null, async () =>
+    public Task<JsonElement> GetRangeTextAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), Canceled<JsonElement>, () => Task.FromResult(SheetScriptJson.ToElement(view.GetRangeText(top, left, bottom, right))));
+
+    [JSInvokable]
+    public Task<JsonElement> FillAsync(int top, int left, int bottom, int right, string? text, IJSStreamReference? data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
             return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(top, left, bottom, right) : await view.FillAsync(top, left, bottom, right, value).ConfigureAwait(true));
         });
 
     [JSInvokable]
-    public Task<JsonElement> FillDownAsync(int top, int left, int bottom, int right, int generation) =>
-        RunCurrentAsync(generation, static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.FillDownAsync(top, left, bottom, right).ConfigureAwait(true)));
+    public Task<JsonElement> FillDownAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.FillDownAsync(top, left, bottom, right).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<JsonElement> FillRightAsync(int top, int left, int bottom, int right, int generation) =>
-        RunCurrentAsync(generation, static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.FillRightAsync(top, left, bottom, right).ConfigureAwait(true)));
+    public Task<JsonElement> FillRightAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.FillRightAsync(top, left, bottom, right).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<JsonElement> AutoFillAsync(int top, int left, int bottom, int right, int toTop, int toLeft, int toBottom, int toRight, bool toggle, int generation) =>
-        RunCurrentAsync(generation, static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.AutoFillAsync(top, left, bottom, right, toTop, toLeft, toBottom, toRight, toggle).ConfigureAwait(true)));
+    public Task<JsonElement> AutoFillAsync(int top, int left, int bottom, int right, int toTop, int toLeft, int toBottom, int toRight, bool toggle, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right) && ScriptShift.Follow(x, ref toTop, ref toLeft, ref toBottom, ref toRight), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.AutoFillAsync(top, left, bottom, right, toTop, toLeft, toBottom, toRight, toggle).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<JsonElement> AutoFillDownAsync(int top, int left, int bottom, int right, int generation) =>
-        RunCurrentAsync(generation, static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.AutoFillDownAsync(top, left, bottom, right).ConfigureAwait(true)));
+    public Task<JsonElement> AutoFillDownAsync(int top, int left, int bottom, int right, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () => SheetScriptJson.ToElement(await view.AutoFillDownAsync(top, left, bottom, right).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<int[]> FindEdgeAsync(int row, int column, string direction) => RunAsync(() => Task.FromResult(view.FindEdge(row, column, direction)));
+    public Task<int[]?> FindEdgeAsync(int row, int column, string direction, int version) =>
+        RunCurrentAsync(version, x => (direction == "end") || ScriptShift.Follow(x, ref row, ref column), static () => null, () => Task.FromResult<int[]?>(view.FindEdge(row, column, direction)));
 
     [JSInvokable]
-    public Task<bool> AddRowFromScriptAsync(int row, int column, int generation) =>
-        RunCurrentAsync(generation, static () => false, () => view.AddRowFromScriptAsync(row, column));
+    public Task<bool> AddRowFromScriptAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), static () => false, () => view.AddRowFromScriptAsync(row, column));
 
     [JSInvokable]
-    public Task<int[]?> ChangeStructureAsync(string action, int top, int left, int bottom, int right, int row, int column, int generation) =>
-        RunCurrentAsync(generation, static () => null, () => view.ChangeStructureAsync(action, top, left, bottom, right, row, column));
+    public Task<int[]?> ChangeStructureAsync(string action, int top, int left, int bottom, int right, int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right, ref row, ref column), static () => null, () => view.ChangeStructureAsync(action, top, left, bottom, right, row, column));
 
     [JSInvokable]
-    public Task<JsonElement> ToggleAsync(int row, int column, int generation) =>
-        RunCurrentAsync(generation, Rejected, async () => SheetScriptJson.ToElement(await view.ToggleAsync(row, column).ConfigureAwait(true)));
+    public Task<JsonElement> ToggleAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () => SheetScriptJson.ToElement(await view.ToggleAsync(row, column).ConfigureAwait(true)));
 
     [JSInvokable]
-    public Task<int[]?> UndoFromScriptAsync(bool redo, int generation) =>
-        RunCurrentAsync(generation, static () => null, () => view.UndoFromScriptAsync(redo));
+    public Task<int[]?> UndoFromScriptAsync(bool redo, int version) =>
+        RunCurrentAsync(version, static _ => true, static () => null, () => view.UndoFromScriptAsync(redo));
 
     [JSInvokable]
-    public Task OnActiveCellChangedAsync(int row, int column, int top, int left, int bottom, int right) =>
-        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnActiveCellChangedAsync(row, column, top, left, bottom, right));
+    public Task OnActiveCellChangedAsync(int row, int column, int top, int left, int bottom, int right, int version) =>
+        view.IsDisposed || (view.ShiftLog.Since(version) is not { } shifts) || !ScriptShift.Follow(shifts, ref top, ref left, ref bottom, ref right, ref row, ref column)
+            ? Task.CompletedTask
+            : view.ReportAsync(view.OnActiveCellChangedAsync(row, column, top, left, bottom, right));
 
     [JSInvokable]
-    public Task<string> GetEditTextAsync(int row, int column) => RunAsync(() => Task.FromResult(view.GetEditText(row, column)));
+    public Task<string> GetEditTextAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Canceled<string>, () => Task.FromResult(view.GetEditText(row, column)));
 
     [JSInvokable]
-    public Task<string[]?> GetSuggestionsAsync(int row, int column, string text) =>
-        view.IsDisposed ? Task.FromCanceled<string[]?>(new CancellationToken(true)) : SuggestionsAsync(row, column, text);
+    public Task<string[]?> GetSuggestionsAsync(int row, int column, string text, int version)
+    {
+        if (view.IsDisposed)
+        {
+            return Task.FromCanceled<string[]?>(new CancellationToken(true));
+        }
+
+        return (view.ShiftLog.Since(version) is { } shifts) && ScriptShift.Follow(shifts, ref row, ref column) ? SuggestionsAsync(row, column, text) : Task.FromResult<string[]?>(null);
+    }
 
     [JSInvokable]
     public Task<JsonElement> GetDayMarksAsync(string start, int count) => RunAsync(() => Task.FromResult(SheetScriptJson.ToElement(view.GetDayMarks(start, count))));
 
     [JSInvokable]
-    public Task<bool> OpenCustomEditorAsync(int row, int column) => RunAsync(() => Task.FromResult(view.OpenCustomEditor(row, column)));
+    public Task<bool> OpenCustomEditorAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), static () => false, () => Task.FromResult(view.OpenCustomEditor(row, column)));
 
     [JSInvokable]
     public Task<JsonElement> CommitCustomEditorAsync(bool optimistic) =>
@@ -145,35 +161,48 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
     private Task RunAsync(Func<Task> operation) =>
         view.ReportAsync(view.RunInTurnAsync(() => view.IsDisposed ? Task.CompletedTask : operation()));
 
-    private Task<T> RunCurrentAsync<T>(int generation, Func<T> refused, Func<Task<T>> operation) =>
-        RunCurrentAsync(generation, null, refused, operation);
+    private Task<T> RunCurrentAsync<T>(int version, Func<ScriptShift[], bool> follow, Func<T> refused, Func<Task<T>> operation) =>
+        RunCurrentAsync(version, null, follow, refused, operation);
 
-    private Task<T> RunCurrentAsync<T>(int generation, IJSStreamReference? data, Func<T> refused, Func<Task<T>> operation) =>
-        RunAsync(data, async () =>
+    private Task<T> RunCurrentAsync<T>(int version, IJSStreamReference? data, Func<ScriptShift[], bool> follow, Func<T> refused, Func<Task<T>> operation)
+    {
+        view.ShiftLog.Arrive();
+        return RunAsync(data, async () =>
         {
-            if (generation == view.SheetGeneration)
+            if ((view.ShiftLog.Take(version) is { } shifts) && follow(shifts))
             {
-                return await operation().ConfigureAwait(true);
+                var result = await operation().ConfigureAwait(true);
+                await SyncMovedAsync(shifts).ConfigureAwait(true);
+                return result;
             }
 
             await ReleaseAsync(data).ConfigureAwait(true);
             await view.SyncMapAsync().ConfigureAwait(true);
             return refused();
         });
+    }
 
-    private Task RunCurrentAsync(int generation, Func<Task> operation) =>
-        RunAsync(async () =>
+    private Task RunCurrentAsync(int version, Func<ScriptShift[], bool> follow, Func<Task> operation)
+    {
+        view.ShiftLog.Arrive();
+        return RunAsync(async () =>
         {
-            if (generation == view.SheetGeneration)
+            if ((view.ShiftLog.Take(version) is { } shifts) && follow(shifts))
             {
                 await operation().ConfigureAwait(true);
+                await SyncMovedAsync(shifts).ConfigureAwait(true);
                 return;
             }
 
             await view.SyncMapAsync().ConfigureAwait(true);
         });
+    }
+
+    private Task SyncMovedAsync(ScriptShift[] shifts) => shifts.Length > 0 ? view.SyncMapAsync() : Task.CompletedTask;
 
     private JsonElement Rejected() => SheetScriptJson.ToElement(view.Rejected);
+
+    private static T Canceled<T>() => throw new OperationCanceledException(new CancellationToken(true));
 
     private static async Task<T> CanceledAsync<T>(IJSStreamReference? data)
     {

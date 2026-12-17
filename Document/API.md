@@ -22,9 +22,9 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `TabReturnEnabled` | `bool` | `true` | Enter after Tab returns to the column where Tab started |
 | `RowEndMode` | `SheetRowEndMode` | `NextRow` | At the last input cell of a row: `NextRow`, `Stop` or `LeaveSheet` (Tab only) |
 | `SkipReadOnlyMode` | `SheetSkipReadOnlyMode` | `EnterAndTab` | Which keys skip input-disabled cells: `None`, `EnterAndTab` or `All` |
-| `LastRowEnterMode` | `SheetLastRowEnterMode` | `Stop` | `AddRow` adds a row below when Enter is pressed on the last input cell |
+| `LastRowEnterMode` | `SheetLastRowEnterMode` | `Stop` | `AddRow` adds a row below when Enter is pressed on the last input cell. A held Enter adds none, and `Right` needs `RowEndMode.NextRow` |
 | `MoveGroupEndMode` | `SheetMoveGroupEndMode?` | `null` | Overrides `Sheet.MoveGroupEndMode` |
-| `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu |
+| `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu. `AllowInsertRows` also offers pasting into new rows |
 | `FillHandleEnabled` | `bool` | `true` | Fill handle of the selection |
 | `AutoCompleteEnabled` | `bool` | `true` | Completes the typed text of `AutoComplete` cells with the first candidate that starts with it |
 | `CommitMode` | `SheetCommitMode` | `Optimistic` | `Optimistic` moves without waiting for C#; `Wait` moves after C# accepted the value |
@@ -40,7 +40,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `CellCommitting` | `CellCommittingEventArgs` | Before a value is stored; can change `Value` and `Error`, or `Cancel` |
 | `CellCommitted` | `CellCommittedEventArgs` | After a value is stored, with `OldValue` and `Reason` |
 | `RowsInserting`, `RowsDeleting`, `ColumnsInserting`, `ColumnsDeleting` | `Sheet…EventArgs` | Before the user changes the structure; `Cancel` stops it |
-| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it. `OverflowRows` of a paste counts all the rows past the last row, and `AddRows` adds them below it first, up to 10,000; set it by `OverflowRows` to allow fewer. `Toggled` of a fill tells that Ctrl or Alt swapped copy and series, and `Values` gives the values of `Target` instead of the series |
+| `Pasting`, `Filling` | `SheetPastingEventArgs`, `SheetFillingEventArgs` | Before a range is pasted, and before the fill handle fills; `Cancel` stops it. `OverflowRows` of a paste counts all the rows past the last row, and `AddRows` adds them below it first, up to 10,000; set it by `OverflowRows` to allow fewer. `InsertedRows` counts the new rows of a paste into new rows from the menu, with `Range` where they go, and is 0 for other pastes. `Toggled` of a fill tells that Ctrl or Alt swapped copy and series, and `Values` gives the values of `Target` instead of the series |
 | `ActiveCellChanged`, `SelectionChanged` | `CellAddress`, `CellRange` | The active cell and the selection |
 | `MenuItemClicked` | `SheetMenuItemClickedEventArgs` | An item registered in `MusselSheetOptions.Menu` |
 
@@ -245,7 +245,7 @@ These are for the sheet only. Set them on `.mussel-sheet` or on a `class` given 
 | Render mode | Needs an interactive render mode (Server, WebAssembly or Auto). Static rendering only shows the values |
 | Content Security Policy | `style-src` needs `'unsafe-inline'`: the layout is written in `style` attributes and a `<style>` element, and the cells lose their size without it. `script-src 'self'` is enough for the script |
 | Size | Tested up to 10,000 rows x 50 columns with a fixed `Width` and `Height`. With `auto`, every row and column is drawn |
-| Paste | Up to 16 MiB of text in UTF-8. A longer text pastes nothing, and a longer edit is not committed. `AddRows` adds up to 10,000 rows in one paste, and the rest are cut with a message |
+| Paste | Up to 16 MiB of text in UTF-8. A longer text pastes nothing, and a longer edit is not committed. One paste adds up to 10,000 rows, with `AddRows` or from the menu, and the rest are cut with a message |
 | Suggestions | The first 50 candidates of `SuggestionProvider`, which is not asked for text over 4,096 UTF-16 units |
 | Focus | Focus moving out of the sheet commits the edit, so a button calling `CommitEditAsync` or `CancelEditAsync` must keep the focus (`@onmousedown:preventDefault`) |
 | Paste from the context menu | Uses the browser's clipboard permission. When it is refused, a message asks for Ctrl+V |

@@ -12,17 +12,17 @@ public sealed partial class MusselSheetView
             return false;
         }
 
-        var anchor = Sheet.Rows[row];
+        var (anchor, cellColumn) = (Sheet.Rows[row], Sheet.Columns[column]);
         var inserting = new SheetRowsInsertingEventArgs(Sheet, row + 1, 1);
         await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
-        if (inserting.Cancel || !Sheet.Contains(anchor))
+        if (inserting.Cancel || !Sheet.Contains(anchor) || !Sheet.Contains(cellColumn))
         {
             return false;
         }
 
         // Undo returns to the cell where Enter was pressed; redo goes back to the added row
         var index = anchor.Index + 1;
-        var entry = new RowsEdited(true, anchor, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, column), CellRange.Cell(index, column));
+        var entry = new RowsEdited(true, anchor, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, cellColumn.Index), CellRange.Cell(index, cellColumn.Index));
         PutBack(entry, entry.After);
         history.Record(entry);
         await SyncMapAsync().ConfigureAwait(true);
@@ -59,29 +59,30 @@ public sealed partial class MusselSheetView
         return [range.Top, range.Left, range.Bottom, range.Right, cell.Row, cell.Column];
     }
 
-    private async Task<(CellRange Range, CellAddress Active)?> InsertRowsAsync(CellRange selection, CellAddress active, bool below)
-    {
-        var count = selection.Bottom - selection.Top + 1;
-        var template = below ? selection.Bottom : selection.Top;
-        if (template >= Sheet.RowCount)
-        {
-            return null;
-        }
+    private async Task<(CellRange Range, CellAddress Active)?> InsertRowsAsync(CellRange selection, CellAddress active, bool below) =>
+        await InsertRowsAsync(selection, null, selection.Bottom - selection.Top + 1, below).ConfigureAwait(true) is { } entry
+            ? (entry.After, new CellAddress(entry.Index, entry.After.Left + active.Column - selection.Left))
+            : null;
 
-        var anchor = Sheet.Rows[template];
-        var inserting = new SheetRowsInsertingEventArgs(Sheet, below ? template + 1 : template, count);
+    private async Task<RowsEdited?> InsertRowsAsync(CellRange selection, SheetColumn[]? pasteColumns, int count, bool below)
+    {
+        var (rows, columns) = (RowsOf(selection), ColumnsOf(selection));
+        var anchor = rows[below ? ^1 : 0];
+        var inserting = new SheetRowsInsertingEventArgs(Sheet, below ? anchor.Index + 1 : anchor.Index, count);
         await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
-        if (inserting.Cancel || !Sheet.Contains(anchor))
+        var before = Relocate(rows, columns, selection);
+        var across = pasteColumns is null ? (before.Left, before.Right) : Span(pasteColumns);
+        if (inserting.Cancel || !Sheet.Contains(anchor) || (across is not { } span))
         {
             return null;
         }
 
         var index = below ? anchor.Index + 1 : anchor.Index;
-        var after = new CellRange(index, selection.Left, index + count - 1, selection.Right);
-        var entry = new RowsEdited(true, index > 0 ? Sheet.Rows[index - 1] : null, Sheet.CreateRows(count, anchor.Height), index, !below, selection, after);
+        var after = new CellRange(index, span.First, index + count - 1, span.Last);
+        var entry = new RowsEdited(true, index > 0 ? Sheet.Rows[index - 1] : null, Sheet.CreateRows(count, anchor.Height), index, !below, before, after);
         PutBack(entry, after);
         history.Record(entry);
-        return (after, active with { Row = index });
+        return entry;
     }
 
     private async Task<(CellRange Range, CellAddress Active)?> DeleteRowsAsync(CellRange selection, CellAddress active)
@@ -92,7 +93,7 @@ public sealed partial class MusselSheetView
             return null;
         }
 
-        var rows = RowsOf(selection);
+        var (rows, columns) = (RowsOf(selection), ColumnsOf(selection));
         if (Array.Exists(rows, Sheet.HoldsReadOnlyItem))
         {
             return null;
@@ -100,29 +101,24 @@ public sealed partial class MusselSheetView
 
         var deleting = new SheetRowsDeletingEventArgs(Sheet, selection.Top, count);
         await HandleAsync(RowsDeleting, deleting).ConfigureAwait(true);
-        if (deleting.Cancel || (Span(rows) is not { } span) || (count >= Sheet.RowCount) || Array.Exists(rows, Sheet.HoldsReadOnlyItem))
+        if (deleting.Cancel || (Span(rows) is null) || (count >= Sheet.RowCount) || Array.Exists(rows, Sheet.HoldsReadOnlyItem))
         {
             return null;
         }
 
-        selection = new CellRange(span.First, selection.Left, span.Last, selection.Right);
-        var entry = new RowsEdited(false, selection.Top > 0 ? Sheet.Rows[selection.Top - 1] : null, rows, selection.Top, false, selection, selection) { Present = true };
-        TakeAway(entry, selection);
+        var moved = Relocate(rows, columns, selection);
+        var entry = new RowsEdited(false, moved.Top > 0 ? Sheet.Rows[moved.Top - 1] : null, rows, moved.Top, false, moved, moved) { Present = true };
+        TakeAway(entry, moved);
         history.Record(entry);
-        return Clipped(selection, active);
+        return Clipped(selection, active, moved);
     }
 
     private async Task<(CellRange Range, CellAddress Active)?> InsertColumnsAsync(CellRange selection, CellAddress active, bool right)
     {
         var count = selection.Right - selection.Left + 1;
-        var template = right ? selection.Right : selection.Left;
-        if (template >= Sheet.ColumnCount)
-        {
-            return null;
-        }
-
-        var anchor = Sheet.Columns[template];
-        var inserting = new SheetColumnsInsertingEventArgs(Sheet, right ? template + 1 : template, count);
+        var (rows, columns) = (RowsOf(selection), ColumnsOf(selection));
+        var anchor = columns[right ? ^1 : 0];
+        var inserting = new SheetColumnsInsertingEventArgs(Sheet, right ? anchor.Index + 1 : anchor.Index, count);
         await HandleAsync(ColumnsInserting, inserting).ConfigureAwait(true);
         if (inserting.Cancel || !Sheet.Contains(anchor))
         {
@@ -130,11 +126,12 @@ public sealed partial class MusselSheetView
         }
 
         var index = right ? anchor.Index + 1 : anchor.Index;
-        var after = new CellRange(selection.Top, index, selection.Bottom, index + count - 1);
-        var entry = new ColumnsEdited(true, index > 0 ? Sheet.Columns[index - 1] : null, Sheet.CreateColumns(count, anchor.Width), index, !right, selection, after);
+        var before = Relocate(rows, columns, selection);
+        var after = new CellRange(before.Top, index, before.Bottom, index + count - 1);
+        var entry = new ColumnsEdited(true, index > 0 ? Sheet.Columns[index - 1] : null, Sheet.CreateColumns(count, anchor.Width), index, !right, before, after);
         PutBack(entry, after);
         history.Record(entry);
-        return (after, active with { Column = index });
+        return (after, new CellAddress(before.Top + active.Row - selection.Top, index));
     }
 
     private async Task<(CellRange Range, CellAddress Active)?> DeleteColumnsAsync(CellRange selection, CellAddress active)
@@ -145,19 +142,19 @@ public sealed partial class MusselSheetView
             return null;
         }
 
-        var columns = ColumnsOf(selection);
+        var (rows, columns) = (RowsOf(selection), ColumnsOf(selection));
         var deleting = new SheetColumnsDeletingEventArgs(Sheet, selection.Left, count);
         await HandleAsync(ColumnsDeleting, deleting).ConfigureAwait(true);
-        if (deleting.Cancel || (Span(columns) is not { } span) || (count >= Sheet.ColumnCount))
+        if (deleting.Cancel || (Span(columns) is null) || (count >= Sheet.ColumnCount))
         {
             return null;
         }
 
-        selection = new CellRange(selection.Top, span.First, selection.Bottom, span.Last);
-        var entry = new ColumnsEdited(false, selection.Left > 0 ? Sheet.Columns[selection.Left - 1] : null, columns, selection.Left, false, selection, selection) { Present = true };
-        TakeAway(entry, selection);
+        var moved = Relocate(rows, columns, selection);
+        var entry = new ColumnsEdited(false, moved.Left > 0 ? Sheet.Columns[moved.Left - 1] : null, columns, moved.Left, false, moved, moved) { Present = true };
+        TakeAway(entry, moved);
         history.Record(entry);
-        return Clipped(selection, active);
+        return Clipped(selection, active, moved);
     }
 
     private CellRange? ApplyStructure(StructureEdited entry, bool redo, bool shifts)
@@ -478,10 +475,11 @@ public sealed partial class MusselSheetView
             : new CellRange(range.Top, range.Left + delta, range.Bottom, range.Right + delta));
     }
 
-    private (CellRange Range, CellAddress Active) Clipped(CellRange range, CellAddress active)
+    private (CellRange Range, CellAddress Active) Clipped(CellRange selection, CellAddress active, CellRange moved)
     {
-        var clipped = ClipToSheet(range);
-        return (clipped, new CellAddress(Math.Clamp(active.Row, clipped.Top, clipped.Bottom), Math.Clamp(active.Column, clipped.Left, clipped.Right)));
+        var clipped = ClipToSheet(moved);
+        var (row, column) = (moved.Top + active.Row - selection.Top, moved.Left + active.Column - selection.Left);
+        return (clipped, new CellAddress(Math.Clamp(row, clipped.Top, clipped.Bottom), Math.Clamp(column, clipped.Left, clipped.Right)));
     }
 
     private CellRange ClipToSheet(CellRange range)

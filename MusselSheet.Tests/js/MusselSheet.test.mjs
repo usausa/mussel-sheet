@@ -468,6 +468,8 @@ const menuMessages = {
     menuCut: '切り取り',
     menuCopy: 'コピー',
     menuPaste: '貼り付け',
+    menuPasteRowsAbove: '上に行を挿入して貼り付け',
+    menuPasteRowsBelow: '下に行を挿入して貼り付け',
     menuInsertRowsAbove: '上に {0} 行挿入',
     menuInsertRowsBelow: '下に {0} 行挿入',
     menuDeleteRows: '{0} 行を削除',
@@ -496,21 +498,24 @@ test('the context menu shows the clipboard items and the allowed row and column 
     assert.deepEqual(actions(none), ['cut', 'copy', 'paste']);
 
     const all = menuEntries('cell', range, size, allowAll, true, menuMessages);
-    assert.deepEqual(actions(all), ['cut', 'copy', 'paste', '-', 'insertRowsAbove', 'insertRowsBelow', 'deleteRows', '-', 'insertColumnsLeft', 'insertColumnsRight', 'deleteColumns']);
-    assert.equal(all[4].label, '上に 3 行挿入');
-    assert.equal(all[6].label, '3 行を削除');
-    assert.equal(all[8].label, '左に 1 列挿入');
+    assert.deepEqual(actions(all), ['cut', 'copy', 'paste', 'pasteRowsAbove', 'pasteRowsBelow', '-', 'insertRowsAbove', 'insertRowsBelow', 'deleteRows', '-', 'insertColumnsLeft', 'insertColumnsRight', 'deleteColumns']);
+    assert.equal(all[3].label, '上に行を挿入して貼り付け');
+    assert.equal(all[4].label, '下に行を挿入して貼り付け');
+    assert.equal(all[6].label, '上に 3 行挿入');
+    assert.equal(all[8].label, '3 行を削除');
+    assert.equal(all[10].label, '左に 1 列挿入');
     assert.ok(all[1].key.endsWith('C'));
 
-    assert.deepEqual(actions(menuEntries('row', range, size, allowAll, true, menuMessages)).slice(3), ['-', 'insertRowsAbove', 'insertRowsBelow', 'deleteRows']);
-    assert.deepEqual(actions(menuEntries('column', range, size, { allowInsertColumns: true }, true, menuMessages)).slice(3), ['-', 'insertColumnsLeft', 'insertColumnsRight']);
+    assert.deepEqual(actions(menuEntries('row', range, size, allowAll, true, menuMessages)).slice(3), ['pasteRowsAbove', 'pasteRowsBelow', '-', 'insertRowsAbove', 'insertRowsBelow', 'deleteRows']);
+    assert.deepEqual(actions(menuEntries('row', range, size, { allowDeleteRows: true }, true, menuMessages)).slice(3), ['-', 'deleteRows']);
+    assert.deepEqual(actions(menuEntries('column', range, size, allowAll, true, menuMessages)).slice(3), ['-', 'insertColumnsLeft', 'insertColumnsRight', 'deleteColumns']);
 });
 
 test('cut and paste are off for a range without input cells, and delete is off when every row or column is selected', () => {
     const size = { rows: 3, cols: 2 };
     const entries = menuEntries('cell', { top: 0, left: 0, bottom: 2, right: 0 }, size, allowAll, false, menuMessages);
     const disabled = entries.filter(x => x?.disabled).map(x => x.action);
-    assert.deepEqual(disabled, ['cut', 'paste', 'deleteRows']);
+    assert.deepEqual(disabled, ['cut', 'paste', 'pasteRowsAbove', 'pasteRowsBelow', 'deleteRows']);
 });
 
 test('menu keys skip separators and disabled items and wrap around at the ends', () => {
@@ -816,15 +821,15 @@ test('keys are written in the order Ctrl, Alt, Shift, with the key in upper case
 test('the context menu leaves out hidden built-in items and adds the items of the app at the end', () => {
     const range = { top: 0, left: 0, bottom: 0, right: 0 };
     const size = { rows: 5, cols: 5 };
-    const labels = { menuCut: 'Cut', menuCopy: 'Copy', menuPaste: 'Paste', menuInsertRowsAbove: '{0}', menuInsertRowsBelow: '{0}', menuDeleteRows: '{0}', menuInsertColumnsLeft: '{0}', menuInsertColumnsRight: '{0}', menuDeleteColumns: '{0}' };
+    const labels = { menuCut: 'Cut', menuCopy: 'Copy', menuPaste: 'Paste', menuPasteRowsAbove: 'Above', menuPasteRowsBelow: 'Below', menuInsertRowsAbove: '{0}', menuInsertRowsBelow: '{0}', menuDeleteRows: '{0}', menuInsertColumnsLeft: '{0}', menuInsertColumnsRight: '{0}', menuDeleteColumns: '{0}' };
     const options = {
         allowInsertRows: true,
         allowDeleteRows: true,
-        hiddenMenuItems: ['cut', 'deleteRows'],
+        hiddenMenuItems: ['cut', 'pasteRowsBelow', 'deleteRows'],
         menuItems: [{ value: 'note', text: 'Note' }],
     };
     const entries = menuEntries('cell', range, size, options, true, labels);
-    assert.deepEqual(entries.map(x => x ? x.action : '-'), ['copy', 'paste', '-', 'insertRowsAbove', 'insertRowsBelow', '-', 'app']);
+    assert.deepEqual(entries.map(x => x ? x.action : '-'), ['copy', 'paste', 'pasteRowsAbove', '-', 'insertRowsAbove', 'insertRowsBelow', '-', 'app']);
     assert.equal(entries.at(-1).name, 'note');
     assert.equal(entries.at(-1).label, 'Note');
 

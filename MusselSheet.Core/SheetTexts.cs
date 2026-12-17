@@ -62,6 +62,10 @@ public sealed record SheetTexts
 
     public string MenuPaste { get; init; } = "Paste";
 
+    public string MenuPasteRowsAbove { get; init; } = "Insert rows above and paste";
+
+    public string MenuPasteRowsBelow { get; init; } = "Insert rows below and paste";
+
     public string MenuInsertRowsAbove { get; init; } = "Insert {0} row(s) above";
 
     public string MenuInsertRowsBelow { get; init; } = "Insert {0} row(s) below";
@@ -75,6 +79,8 @@ public sealed record SheetTexts
     public string MenuDeleteColumns { get; init; } = "Delete {0} column(s)";
 
     public string MenuPasteFailed { get; init; } = "Could not paste from the menu. Press Ctrl+V to paste.";
+
+    public string MenuPasteRowsFailed { get; init; } = "Could not paste from the menu. Insert rows, then press Ctrl+V to paste.";
 
     public string CalendarToday { get; init; } = "Today";
 

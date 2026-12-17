@@ -155,8 +155,8 @@ Focus moving to a focusable element outside the sheet commits without a move, an
 - `Cancel` in `CellCommitting` stores nothing. The message is `Error`, or else the `Canceled` text. In `Optimistic` it becomes the error mark. In `Wait` the cell stays with the message, and a `Revert` cell moves.
 - Text over 16 MiB in UTF-8 is not read, and nothing is stored. A range paste and Ctrl+Enter show the `TextTooLarge` text as their message, and a commit or paste of one cell is handled like `Cancel` with that text.
 - A range paste, Ctrl+Enter, Ctrl+D, Ctrl+R and the fill handle run the steps per cell. `Stay` and `AcceptAndMark` store with an error mark, `Revert` leaves the cell, and a message gives the counts. These operations, range clears and cuts, and their undo and redo run inside `BeginUpdate`: `Changed` comes as one `Reset`, and computed cells run once at the end, after the `CellCommitted` handlers. They notify each cell, so a component that handles `CellCommitting` or `CellCommitted` renders for each cell (at once in WebAssembly); the view renders once at the end.
-- If the active cell becomes input-disabled during input or edit, the typed text is dropped. Rows and columns the app inserts or deletes, also with `UndoAsync` and `RedoAsync`, move the active cell, the selection and the text being typed with them; when the row or column being typed in is deleted, or the app replaces `Sheet`, the text is dropped. A replacement also ends a fill handle drag, and a commit, paste, cut, clear, fill, toggle, undo, insert or delete started before it changes nothing, and an app menu item chosen before it does not raise `MenuItemClicked`. A cut or checkbox click that waits for C# writes to the cells it was made on, wherever they moved, and writes nothing when they are gone. A Ctrl+Enter or cut that reads its text from C# writes nothing when rows or columns are inserted or deleted while it reads, and the cut then only copies. A custom editor commits to the cell it opened on, and to nothing if the app deleted it or replaced `Sheet`.
-- When a handler of `CellCommitting`, `RowsInserting`, `RowsDeleting`, `ColumnsInserting`, `ColumnsDeleting`, `Pasting` or `Filling` inserts or deletes rows or columns, the operation follows its rows and columns, and is dropped when its cell is gone or its range is no longer one block.
+- If the active cell becomes input-disabled during input or edit, the typed text is dropped. Rows and columns the app inserts or deletes, also with `UndoAsync` and `RedoAsync`, move the active cell, the selection and the text being typed with them; when the row or column being typed in is deleted, or the app replaces `Sheet`, the text is dropped. A replacement also ends a fill handle drag, and a commit, paste, cut, clear, fill, toggle, undo, insert or delete started before it changes nothing, and an app menu item chosen before it does not raise `MenuItemClicked`. A cut or checkbox click that waits for C# writes to the cells it was made on, wherever they moved, and writes nothing when they are gone. Operations the sheet sends before it hears of such an insert or delete follow it as well: they go to the cells they were made on, a range keeps the part that is left, and one whose cell or whole range is gone changes nothing. So do the copied text, the text an edit starts from, suggestions, a custom editor, the start of a Ctrl+arrow jump and the active cell the sheet reports. Clicks on cells and headers drawn before the sheet hears of the change do nothing. A Ctrl+Enter or cut that reads its text from C# writes nothing when rows or columns are inserted or deleted while it reads, and the cut then only copies. A custom editor commits to the cell it opened on, and to nothing if the app deleted it or replaced `Sheet`.
+- When a handler of `CellCommitting`, `RowsInserting`, `RowsDeleting`, `ColumnsInserting`, `ColumnsDeleting`, `Pasting` or `Filling` inserts or deletes rows or columns, the operation follows its rows and columns, and is dropped when its cell is gone or its range is no longer one block. An insert from the menu needs only the row or column it inherits from, and a delete only the rows or columns it deletes.
 - `SetActiveCellAsync` commits an edit first. `BeginEditAsync` works in ready. `CommitEditAsync` commits without a move.
 - C# runs the operations from the sheet, `UndoAsync` and `RedoAsync` one at a time in the order they come, also across the views of one `Sheet`. An operation that comes while a handler of an earlier one runs waits for it, and a call that the handler awaits runs at once. An operation whose view is disposed while it waits for its turn, or that comes after, is dropped: a commit from the sheet is canceled, and `UndoAsync`, `RedoAsync` and the commit and cancel of a custom editor do nothing (`UndoAsync` and `RedoAsync` return `false`).
 - An exception from a handler, or from a function of the settings such as `Validator`, `Corrector` or `SuggestionProvider`, called through the sheet reaches `ErrorBoundary`, as with an ordinary Blazor event, and the sheet treats the operation as failed.
@@ -245,9 +245,7 @@ Arrows and the mouse ignore groups.
 - Text with an error shows the message and stays, whatever the `ValidationMode`. `Wait` moves after C# accepts, and an error C# finds or a `Cancel` in `CellCommitting` stays the same way. Enter and Tab after it follow the `ValidationMode`.
 - It follows the path of Tab, with Tab return, and adds no row. At a row end it follows `RowEndMode`, but stays in the sheet with `LeaveSheet`. Without a next cell it commits and stays. `MoveAfterReturnDirection` does not change it.
 
-**Last row.** With `LastRowEnterMode.AddRow`, Enter in an input cell adds a row when it finds no next cell by the normal rules and `RowsInserting` does not cancel. Shift+Enter and `None` add nothing. The row goes directly below the active row, with its settings and height, and Enter's move then runs again. The commit and the row are two undo steps, and undoing the row returns to the cell.
-
-> Note: With `Right` and `RowEndMode.Stop` or `LeaveSheet`, every row end has no next cell, so Enter adds a row there.
+**Last row.** With `LastRowEnterMode.AddRow`, Enter in an input cell adds a row when it finds no next cell by the normal rules and `RowsInserting` does not cancel. With `Right`, that needs `RowEndMode.NextRow`. Each press adds one row: the key repeat of a held Enter stops on the last row. Shift+Enter and `None` add nothing. The row goes directly below the active row, with its settings and height, and Enter's move then runs again. The commit and the row are two undo steps, and undoing the row returns to the cell.
 
 ## 🖱️ Mouse
 
@@ -299,11 +297,18 @@ Paste reads only `text/plain`. One trailing line break is dropped. Tabs separate
 Range paste, in the last two rows:
 
 - `Pasting` comes first, with `Range` and `Values`, and `Cancel` stops it. `Range` is the part inside the sheet, and `OverflowRows` counts all the rows past the last row, which can be as many as the lines of the text, so the app can decide on `AddRows` by it.
-- Anything outside the sheet is cut, and a message gives the counts. No columns are added, and no rows unless the app sets `AddRows` in `Pasting`: then the rows past the last row, up to 10,000 in one paste, are added below it first, as Enter adds a row, and the rest are cut. `RowsInserting` comes before, and when it is canceled, or the range no longer reaches the last row, the paste is cut. The paste follows rows and columns that the handlers of `Pasting` and `RowsInserting` insert or delete elsewhere, and pastes nothing when they delete a row or column of the range or insert one inside it. The added rows take the settings and the height of the row above. Undo takes back the values first, then the rows.
+- Anything outside the sheet is cut, and a message gives the counts. No columns are added, and no rows unless the app sets `AddRows` in `Pasting`: then the rows past the last row, up to 10,000 in one paste, are added below it first, as Enter adds a row, and the rest are cut. `RowsInserting` comes before, and when it is canceled, or the range no longer reaches the last row, the paste is cut. The paste follows rows and columns that the handlers of `Pasting` and `RowsInserting` insert or delete elsewhere, and pastes nothing when they delete a row or column of the range or insert one inside it. The added rows take the settings and the height of the row above.
 - Cells beyond a short row stay unchanged. Input-disabled and covered cells are skipped. Settings never change.
-- The pasted range ends up selected, with the active cell at its top left. It is one undo step.
+- The pasted range ends up selected, with the active cell at its top left. It is one undo step, the added rows included.
 
-In input and edit, paste inserts the first cell of the table at the caret. In custom it is left to the browser. The menu's Paste reads the asynchronous clipboard, then works the same; if that fails, a message asks for Ctrl+V.
+**Paste into new rows.** With `AllowInsertRows`, the context menu inserts rows above or below the selection and pastes into them, so no cell is overwritten.
+
+- A table inserts its number of rows, whatever the size of the selection. One value inserts as many rows as are selected, and fills them across the selected columns. Both start at the left column of the selection.
+- `Pasting` comes first. `Range` is the place of the new rows, `InsertedRows` their number, and `OverflowRows` is 0. `RowsInserting` comes next, and `Cancel` in either leaves the sheet as it is.
+- The new rows inherit as rows inserted from the menu do, and the cells follow the range paste above. Rows past 10,000 in one paste and columns outside the sheet are cut, and a message gives the counts.
+- It is one undo step.
+
+In input and edit, paste inserts the first cell of the table at the caret. In custom it is left to the browser. The menu reads the asynchronous clipboard, then works the same; if that fails, a message asks for Ctrl+V, and for new rows, to insert them first.
 
 ## 🪣 Fill handle
 
@@ -335,14 +340,14 @@ It opens by right-click, Shift+F10 or the menu key. A right-click outside the se
 
 | Opened on | Items |
 |---|---|
-| A cell | Cut, copy, paste, row commands, column commands |
-| Whole rows selected, or a row header | Cut, copy, paste, row commands |
+| A cell | Cut, copy, paste, paste into new rows, row commands, column commands |
+| Whole rows selected, or a row header | Cut, copy, paste, paste into new rows, row commands |
 | Whole columns selected, or a column header | Cut, copy, paste, column commands |
 | The top left corner | Selects all, then as for a cell |
 
-- Row commands insert above, insert below and delete. Column commands insert left, insert right and delete. Each needs its `Allow…` parameter, and its label shows the count.
-- Cut and paste are disabled when the range has no input cell. Delete is disabled when every row or column is selected.
-- `Menu.Hidden` hides `cut`, `copy`, `paste`, `insertRowsAbove`, `insertRowsBelow`, `deleteRows`, `insertColumnsLeft`, `insertColumnsRight` or `deleteColumns`. `Menu.Items` adds items at the end, and a click raises `MenuItemClicked`.
+- Row commands insert above, insert below and delete. Column commands insert left, insert right and delete. Each needs its `Allow…` parameter, and its label shows the count. Paste into new rows goes above or below, and needs `AllowInsertRows`.
+- Cut and both kinds of paste are disabled when the range has no input cell. Delete is disabled when every row or column is selected.
+- `Menu.Hidden` hides `cut`, `copy`, `paste`, `pasteRowsAbove`, `pasteRowsBelow`, `insertRowsAbove`, `insertRowsBelow`, `deleteRows`, `insertColumnsLeft`, `insertColumnsRight` or `deleteColumns`. `Menu.Items` adds items at the end, and a click raises `MenuItemClicked`.
 - Up and Down go to the next enabled item and wrap. Home and End go to the first and last. Enter and Space run the item. Esc and Tab close. Other keys close it and then act normally. Opening by key highlights the first enabled item.
 - A click outside, focus leaving, a window resize or IME composition closes it.
 

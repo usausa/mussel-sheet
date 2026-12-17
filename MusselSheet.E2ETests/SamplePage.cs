@@ -137,7 +137,7 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
                 const { attach } = await import(new URL('_content/MusselSheet/MusselSheet.js', document.baseURI).href);
                 const root = document.createElement('div');
                 root.className = 'script-harness';
-                root.innerHTML = '<div class="mussel-sheet-viewport"><div class="mussel-sheet-content"><div class="mussel-sheet-top"></div></div><div class="mussel-sheet-layer"></div></div>';
+                root.innerHTML = '<div class="mussel-sheet-viewport"><div class="mussel-sheet-content" data-version="1"><div class="mussel-sheet-top"></div></div><div class="mussel-sheet-layer"></div></div>';
                 document.body.prepend(root);
                 const map = count => ({
                     rows: count,
@@ -173,7 +173,7 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
                         return new Promise((resolve, reject) => script.held.push({ name, resolve, reject }));
                     },
                 };
-                script.controller = attach(root, dotnet, { commitMode, customEditor: true }, map(rows), {}, 1);
+                script.controller = attach(root, dotnet, { commitMode, customEditor: true }, map(rows), {}, 1, 1);
                 script.sink = root.querySelector('.mussel-sheet-sink');
                 window.script = script;
             }

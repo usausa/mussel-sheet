@@ -22,6 +22,11 @@ public sealed partial class MusselSheetView
             ? await PasteTextAsync(new CellRange(top, left, bottom, right), text).ConfigureAwait(true)
             : RefuseLargeText(top, left, bottom, right);
 
+    internal async Task<PasteResult> PasteRowsAsync(int top, int left, int bottom, int right, bool below, IJSStreamReference data) =>
+        await ReadTextAsync(data).ConfigureAwait(true) is { } text
+            ? await InsertTextAsync(new CellRange(top, left, bottom, right), text, below).ConfigureAwait(true)
+            : RefuseLargeText(top, left, bottom, right);
+
     internal static async Task<string?> ReadTextAsync(IJSStreamReference? data)
     {
         if (data is null)
@@ -118,7 +123,7 @@ public sealed partial class MusselSheetView
 
         var (pasteRows, pasteColumns) = (RowsOf(range), ColumnsOf(range));
         var (selectedRows, selectedColumns) = (RowsOf(selection), ColumnsOf(selection));
-        var pasting = new SheetPastingEventArgs(Sheet, range, values, cutRows);
+        var pasting = new SheetPastingEventArgs(Sheet, range, values, cutRows, 0);
         await HandleAsync(Pasting, pasting).ConfigureAwait(true);
         if (pasting.Cancel || (Relocate(pasteRows, pasteColumns) is not { } moved))
         {
@@ -126,22 +131,61 @@ public sealed partial class MusselSheetView
         }
 
         range = moved;
+        RowsEdited? added = null;
         if (pasting.AddRows && (cutRows > 0) && (range.Bottom == Sheet.RowCount - 1))
         {
             var (rows, columns) = (RowsOf(range), ColumnsOf(range));
-            var added = await AddPastedRowsAsync(rows, columns, selectedRows, selectedColumns, Math.Min(cutRows, MaxPasteAddedRows)).ConfigureAwait(true);
+            added = await AddPastedRowsAsync(rows, columns, selectedRows, selectedColumns, Math.Min(cutRows, MaxPasteAddedRows)).ConfigureAwait(true);
             if (Relocate(rows, columns) is not { } found)
             {
                 return await KeepSelectionAsync(selectedRows, selectedColumns, selection).ConfigureAwait(true);
             }
 
             range = found;
-            if ((added is not null) && (Relocate([.. rows, .. added], columns) is { } grown))
+            if ((added is not null) && (Relocate([.. rows, .. added.Rows], columns) is { } grown))
             {
-                (range, cutRows) = (grown, cutRows - added.Count);
+                (range, cutRows) = (grown, cutRows - added.Rows.Count);
             }
         }
 
+        return await InputPastedAsync(range, values, fill, cutRows, cutColumns, added).ConfigureAwait(true);
+    }
+
+    internal async Task<PasteResult> InsertTextAsync(CellRange selection, string text, bool below)
+    {
+        var values = ClipboardFormat.Parse(text);
+        if (!AllowInsertRows || (values.Count == 0) || (Sheet.RowCount == 0) || (Sheet.ColumnCount == 0))
+        {
+            return new PasteResult(selection.Top, selection.Left, selection.Bottom, selection.Right, null);
+        }
+
+        selection = ClipToSheet(selection);
+        var width = values.Max(x => x.Length);
+        var fill = (values.Count == 1) && (width == 1);
+        var height = fill ? selection.Bottom - selection.Top + 1 : values.Count;
+        var count = Math.Min(height, MaxPasteAddedRows);
+        var right = fill ? selection.Right : selection.Left + width - 1;
+        var cutColumns = Math.Max(0, right - (Sheet.ColumnCount - 1));
+        var top = below ? selection.Bottom + 1 : selection.Top;
+        var range = new CellRange(top, selection.Left, top + count - 1, right - cutColumns);
+
+        var columns = ColumnsOf(range);
+        var (selectedRows, selectedColumns) = (RowsOf(selection), ColumnsOf(selection));
+        var pasting = new SheetPastingEventArgs(Sheet, range, values, 0, count);
+        await HandleAsync(Pasting, pasting).ConfigureAwait(true);
+        if (pasting.Cancel
+            || (Relocate(selectedRows, selectedColumns) is not { } moved)
+            || (await InsertRowsAsync(moved, columns, count, below).ConfigureAwait(true) is not { } added)
+            || (Relocate([.. added.Rows], columns) is not { } inserted))
+        {
+            return await KeepSelectionAsync(selectedRows, selectedColumns, selection).ConfigureAwait(true);
+        }
+
+        return await InputPastedAsync(inserted, values, fill, height - count, cutColumns, added).ConfigureAwait(true);
+    }
+
+    private async Task<PasteResult> InputPastedAsync(CellRange range, List<string[]> values, bool fill, int cutRows, int cutColumns, RowsEdited? added)
+    {
         // Cells beyond the end of a short row are left unchanged
         var (marked, rejected) = await InputCellsAsync(
             range,
@@ -151,7 +195,8 @@ public sealed partial class MusselSheetView
                 var index = fill ? 0 : c - range.Left;
                 return index < cells.Length ? cells[index] : null;
             },
-            CellChangeReason.Paste).ConfigureAwait(true);
+            CellChangeReason.Paste,
+            joinedTo: added).ConfigureAwait(true);
         await SyncMapAsync().ConfigureAwait(true);
         return new PasteResult(range.Top, range.Left, range.Bottom, range.Right, PasteMessage(marked, rejected, cutRows, cutColumns));
     }
@@ -159,11 +204,11 @@ public sealed partial class MusselSheetView
     private async Task<PasteResult> KeepSelectionAsync(SheetRow[] rows, SheetColumn[] columns, CellRange selection)
     {
         await SyncMapAsync().ConfigureAwait(true);
-        var kept = Relocate(rows, columns) ?? selection;
+        var kept = Relocate(rows, columns, selection);
         return new PasteResult(kept.Top, kept.Left, kept.Bottom, kept.Right, null);
     }
 
-    private async Task<IReadOnlyList<SheetRow>?> AddPastedRowsAsync(SheetRow[] rows, SheetColumn[] columns, SheetRow[] selectedRows, SheetColumn[] selectedColumns, int count)
+    private async Task<RowsEdited?> AddPastedRowsAsync(SheetRow[] rows, SheetColumn[] columns, SheetRow[] selectedRows, SheetColumn[] selectedColumns, int count)
     {
         var inserting = new SheetRowsInsertingEventArgs(Sheet, Sheet.RowCount, count);
         await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
@@ -182,11 +227,11 @@ public sealed partial class MusselSheetView
         }
 
         history.Record(entry);
-        return entry.Rows;
+        return entry;
     }
 
     // Each cell is an optimistic commit: invalid input gets an error mark, or is rejected in Revert mode
-    private async Task<(int Marked, int Rejected)> InputCellsAsync(CellRange range, Func<int, int, string?> textAt, CellChangeReason reason, CellRange? area = null)
+    private async Task<(int Marked, int Rejected)> InputCellsAsync(CellRange range, Func<int, int, string?> textAt, CellChangeReason reason, CellRange? area = null, EditEntry? joinedTo = null)
     {
         var batch = new List<CellChange>();
         var (marked, rejected) = (0, 0);
@@ -232,7 +277,7 @@ public sealed partial class MusselSheetView
 
         if ((batch.Count > 0) && (generation == history.Generation))
         {
-            history.Record(new CellsEdited(batch, edited));
+            history.Record(new CellsEdited(batch, edited), joinedTo);
         }
 
         return (marked, rejected);
@@ -274,6 +319,13 @@ public sealed partial class MusselSheetView
     // A handler can insert or delete rows and columns, so a range is found again by its rows and columns
     private CellRange? Relocate(SheetRow[] rows, SheetColumn[] columns) =>
         (Span(rows) is { } vertical) && (Span(columns) is { } horizontal) ? new CellRange(vertical.First, horizontal.First, vertical.Last, horizontal.Last) : null;
+
+    private CellRange Relocate(SheetRow[] rows, SheetColumn[] columns, CellRange fallback)
+    {
+        var (top, bottom) = Span(rows) ?? (fallback.Top, fallback.Bottom);
+        var (left, right) = Span(columns) ?? (fallback.Left, fallback.Right);
+        return new CellRange(top, left, bottom, right);
+    }
 
     private (int First, int Last)? Span(IReadOnlyList<SheetRow> rows)
     {

@@ -296,7 +296,7 @@ public sealed class ObjectBindingTests : BunitContext
         using var binding = BindDetails(sheet, order);
         var cut = RenderMenuSheet(sheet);
         var bridge = new SheetScriptBridge(cut.Instance);
-        await cut.InvokeAsync(() => bridge.CommitAsync(3, 1, "20", true, false, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(3, 1, "20", true, false, null, cut.Instance.ShiftLog.Version));
         var recorded = cut.Instance.CanUndo;
 
         await cut.InvokeAsync(order.Lines.Clear);
@@ -313,7 +313,7 @@ public sealed class ObjectBindingTests : BunitContext
         var sheet = DetailSheet();
         var cut = RenderMenuSheet(sheet);
         var bridge = new SheetScriptBridge(cut.Instance);
-        await cut.InvokeAsync(() => bridge.CommitAsync(3, 1, "20", true, false, null, cut.Instance.SheetGeneration));
+        await cut.InvokeAsync(() => bridge.CommitAsync(3, 1, "20", true, false, null, cut.Instance.ShiftLog.Version));
         var recorded = cut.Instance.CanUndo;
 
         using var binding = sheet.Bind(empty ? Order() : Order(("ノート", 10m, 120m))).Rows(new CellRange(3, 0, 4, 3), x => x.Lines, row => row.Column("A", x => x.Name));
@@ -339,6 +339,26 @@ public sealed class ObjectBindingTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.PasteTextAsync(new CellRange(6, 0, 6, 1), "定規\t4"));
         Assert.Equal(["ノート", "消しゴム", "鉛筆", "定規"], order.Lines.Select(x => x.Name));
         Assert.Equal(4m, order.Lines[3].Quantity);
+    }
+
+    [Fact]
+    public async Task RowsInsertedByAPasteBecomeItemsThatOneUndoTakesBack()
+    {
+        var order = Order(("ノート", 10m, 120m), ("鉛筆", 5m, 50m));
+        var sheet = DetailSheet();
+        using var binding = BindDetails(sheet, order);
+        var cut = RenderMenuSheet(sheet);
+
+        await cut.InvokeAsync(() => cut.Instance.InsertTextAsync(new CellRange(4, 0, 4, 0), "消しゴム\t2\t30\r\n定規\t4\t80\r\n", false));
+        var pasted = order.Lines.ToArray();
+        await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(false));
+        var undone = order.Lines.Select(static x => x.Name).ToArray();
+        await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true));
+
+        Assert.Equal([("ノート", 10m), ("消しゴム", 2m), ("定規", 4m), ("鉛筆", 5m)], pasted.Select(static x => (x.Name, x.Quantity)));
+        Assert.Equal(["ノート", "鉛筆"], undone);
+        Assert.Equal(pasted, order.Lines);
+        Assert.Equal(["ノート", "消しゴム", "定規", "鉛筆"], order.Lines.Select(static x => x.Name));
     }
 
     [Fact]

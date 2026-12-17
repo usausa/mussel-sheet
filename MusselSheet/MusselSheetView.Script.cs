@@ -83,7 +83,9 @@ public sealed partial class MusselSheetView
                 sentMap = map;
                 List<ScriptShift> shifts = [.. pendingShifts];
                 pendingShifts.Clear();
-                await current.InvokeVoidAsync("setMap", SheetScriptJson.ToElement(BuildMap()), SheetScriptJson.ToElement(shifts), SheetGeneration).ConfigureAwait(true);
+                var version = ShiftLog.Version;
+                await current.InvokeVoidAsync("setMap", SheetScriptJson.ToElement(BuildMap()), SheetScriptJson.ToElement(shifts), SheetGeneration, version).ConfigureAwait(true);
+                ShiftLog.Applied(version);
             }
         }
         catch (JSDisconnectedException)
@@ -168,12 +170,15 @@ public sealed partial class MusselSheetView
             sentLanguage = LanguageSignature();
             sentOptions = options.GetRawText();
             sentThresholds = null;
-            controller = await module.InvokeAsync<IJSObjectReference>("attach", root, self, options, SheetScriptJson.ToElement(BuildMap()), SheetScriptJson.ToElement(BuildLanguage()), SheetGeneration).ConfigureAwait(true);
+            var version = ShiftLog.Version;
+            controller = await module.InvokeAsync<IJSObjectReference>("attach", root, self, options, SheetScriptJson.ToElement(BuildMap()), SheetScriptJson.ToElement(BuildLanguage()), SheetGeneration, version).ConfigureAwait(true);
             if (IsDisposed)
             {
                 await DetachAsync().ConfigureAwait(true);
                 return;
             }
+
+            ShiftLog.Applied(version);
 
             clientOffset = await controller.InvokeAsync<int>("timezoneOffset").ConfigureAwait(true);
             while (!IsDisposed && pendingCalls.TryDequeue(out var call))

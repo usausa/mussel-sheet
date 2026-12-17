@@ -63,6 +63,275 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task HoldingEnterStopsOnTheLastRowAndAPressAddsOneRow(string mode)
+    {
+        var sample = await OpenAsync("form", mode);
+        await sample.RecordCallsAsync();
+
+        await sample.Cell(5, 1).ClickAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            await sample.Keyboard.DownAsync("Enter");
+        }
+
+        await sample.Keyboard.UpAsync("Enter");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B8");
+        Assert.DoesNotContain("AddRowFromScriptAsync", await sample.CallsAsync());
+
+        for (var i = 0; i < 4; i++)
+        {
+            await sample.Keyboard.DownAsync("Enter");
+        }
+
+        await sample.Keyboard.UpAsync("Enter");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B9");
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "11");
+        Assert.Single(await sample.CallsAsync(), static x => x == "AddRowFromScriptAsync");
+    }
+
+    [Fact]
+    public async Task EnterAddsARowOnlyOnAPressThatWouldGoOnToTheNextRow()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(3, ["custom", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, root, sink, answer, callsOf } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const press = (target, key, repeat) => target.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
+                const count = async act => {
+                    const before = callsOf('AddRowFromScriptAsync').length;
+                    await act();
+                    const added = callsOf('AddRowFromScriptAsync').length - before;
+                    answer('AddRowFromScriptAsync', false);
+                    await settle();
+                    return added;
+                };
+                const both = async act => [await count(() => act(false)), await count(() => act(true))];
+                controller.setOptions({ lastRowEnter: 'add', readyKeys: { F8: 'moveNext' } });
+
+                const ends = {};
+                for (const [enterDirection, rowEnd] of [['right', 'next'], ['right', 'stop'], ['right', 'leave'], ['down', 'stop'], ['down', 'next']]) {
+                    controller.setOptions({ enterDirection, rowEnd });
+                    ends[`${enterDirection} ${rowEnd}`] = [];
+                    for (const row of [0, 2]) {
+                        controller.moveTo(row, 1);
+                        ends[`${enterDirection} ${rowEnd}`].push(await count(() => press(sink, 'Enter', false)));
+                    }
+                }
+
+                controller.moveTo(2, 1);
+                const ready = await both(repeat => press(sink, 'Enter', repeat));
+                const assigned = await both(repeat => press(sink, 'F8', repeat));
+                const typed = await both(repeat => {
+                    controller.startInput('x');
+                    press(sink, 'Enter', repeat);
+                });
+
+                const waiting = await count(() => {
+                    press(sink, 'Enter', false);
+                    press(sink, 'Enter', true);
+                    press(sink, 'Enter', true);
+                });
+                const held = [waiting, controller.state];
+                press(sink, 'Enter', false);
+                press(sink, 'Enter', false);
+                const queued = await count(() => {
+                    answer('AddRowFromScriptAsync', false);
+                    return settle();
+                });
+
+                const editor = document.createElement('div');
+                editor.innerHTML = '<input>';
+                root.append(editor);
+                const custom = await both(async repeat => {
+                    controller.moveTo(2, 0);
+                    controller.openCustom();
+                    answer('OpenCustomEditorAsync', true);
+                    await settle();
+                    controller.showCustom(editor);
+                    press(editor.firstChild, 'Enter', repeat);
+                    answer('CommitCustomEditorAsync', { closed: true, error: null });
+                    await settle();
+                });
+                return JSON.stringify({ ends, ready, assigned, typed, held, queued, custom });
+            }
+            """);
+
+        Assert.Equal("""{"ends":{"right next":[0,1],"right stop":[0,0],"right leave":[0,0],"down stop":[0,1],"down next":[0,1]},"ready":[1,0],"assigned":[1,0],"typed":[1,0],"held":[1,"ready"],"queued":1,"custom":[1,0]}""", result);
+    }
+
+    [Fact]
+    public async Task EnterGoesToTheRowItAddedWhenTheAppMovesItsCellWhileItWaits()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(3, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, map, sink, answer } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const add = async (rows, shifts, generation) => {
+                    sink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                    controller.setMap(map(rows), shifts, generation);
+                    answer('AddRowFromScriptAsync', true);
+                    await settle();
+                    return [controller.row, controller.col];
+                };
+                controller.setOptions({ lastRowEnter: 'add' });
+                controller.moveTo(2, 0);
+                return JSON.stringify({
+                    still: await add(4, [], 1),
+                    row: await add(6, [{ axis: 'row', index: 0, count: 1 }], 1),
+                    column: await add(7, [{ axis: 'col', index: 0, count: 1 }], 1),
+                    replaced: await add(9, [], 2),
+                });
+            }
+            """);
+
+        Assert.Equal("""{"still":[3,0],"row":[5,0],"column":[6,1],"replaced":[6,1]}""", result);
+    }
+
+    [Theory]
+    [InlineData("server", "Insert at row 2", 6)]
+    [InlineData("server", "Delete the first row", 4)]
+    [InlineData("wasm", "Insert at row 2", 6)]
+    [InlineData("wasm", "Delete the first row", 4)]
+    public async Task AValueCommittedAsTheAppMovesItsRowGoesToThatRow(string mode, string button, int row)
+    {
+        var sample = await OpenAsync("playground", mode);
+
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("777");
+        await sample.Page.EvaluateAsync(
+            """
+            label => {
+                const sink = document.activeElement;
+                [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label).click();
+                sink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            }
+            """,
+            button);
+
+        await Expect(sample.Cell(row, 1)).ToHaveTextAsync("777");
+        await Expect(sample.Cell(row, 0)).ToHaveTextAsync("Item 6");
+        await Expect(sample.Page.Locator(".mussel-sheet-cell").Filter(new() { HasTextRegex = new Regex("^777$") })).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ARangePastedAsTheAppInsertsARowIsSelectedWhereItWent(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                const sink = document.querySelector('.mussel-sheet-sink');
+                const data = new DataTransfer();
+                data.setData('text/plain', ['11', '22'].join(String.fromCharCode(10)));
+                [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Insert at row 2').click();
+                sink.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            }
+            """);
+
+        await Expect(sample.Cell(6, 1)).ToHaveTextAsync("11");
+        await Expect(sample.Cell(7, 1)).ToHaveTextAsync("22");
+        await Expect(sample.Cell(6, 0)).ToHaveTextAsync("Item 6");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B7");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnAutoFillAsTheAppInsertsARowSelectsTheCellsItFilled(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Cell(6, 1).ClickAsync();
+        await sample.Cell(11, 1).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await sample.Keyboard.PressAsync("Delete");
+        await Expect(sample.Cell(11, 1)).ToHaveTextAsync(string.Empty);
+
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Insert at row 2').click();
+                document.querySelector('.mussel-sheet-fill').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+            }
+            """);
+
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B7:B13");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B7");
+        await Expect(sample.Cell(12, 1)).ToHaveTextAsync("6");
+        await Expect(sample.Cell(6, 0)).ToHaveTextAsync("Item 6");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnAutoFillWithNothingToFillAsTheAppInsertsARowKeepsItsCellSelected(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.RecordCallsAsync();
+
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Insert at row 2').click();
+                document.querySelector('.mussel-sheet-fill').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+            }
+            """);
+
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+        await Expect(sample.Cell(6, 0)).ToHaveTextAsync("Item 6");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B7");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B7");
+        Assert.Contains("AutoFillDownAsync", await sample.CallsAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACtrlArrowAsTheAppInsertsARowGoesToTheEdgeFromItsCell(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Cell(5, 1).ClickAsync();
+        await sample.RecordCallsAsync();
+
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Insert at row 2').click();
+                document.querySelector('.mussel-sheet-sink').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', ctrlKey: true, bubbles: true, cancelable: true }));
+            }
+            """);
+
+        await Expect(sample.Page.Locator(".mussel-sheet-layer[data-mode='ready']")).ToHaveCountAsync(1);
+        await Expect(sample.Cell(6, 0)).ToHaveTextAsync("Item 6");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B3");
+        Assert.Contains("FindEdgeAsync", await sample.CallsAsync());
+    }
+
+    [Fact]
+    public async Task ClicksOnRowsDrawnBeforeTheirMapArrivesAreIgnored()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.Cell(1, 1).ClickAsync();
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B2");
+
+        await sample.Page.EvaluateAsync("() => { const content = document.querySelector('.mussel-sheet .mussel-sheet-content'); window.drawn = content.dataset.version; content.dataset.version = 'ahead'; }");
+        await sample.Cell(3, 1).ClickAsync();
+        await sample.Page.EvaluateAsync("() => { document.querySelector('.mussel-sheet .mussel-sheet-content').dataset.version = window.drawn; }");
+        await sample.Keyboard.PressAsync("ArrowDown");
+
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B3");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task CopyAndPasteUseTheUnformattedValue(string mode)
     {
         var sample = await OpenAsync("form", mode);
@@ -712,9 +981,11 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Menu).ToBeHiddenAsync();
 
         await sample.Keyboard.PressAsync("Shift+F10");
-        await sample.Keyboard.PressAsync("ArrowDown");
-        await sample.Keyboard.PressAsync("ArrowDown");
-        await sample.Keyboard.PressAsync("ArrowDown");
+        for (var i = 0; i < 5; i++)
+        {
+            await sample.Keyboard.PressAsync("ArrowDown");
+        }
+
         await Expect(sample.Page.Locator(".mussel-sheet-menu-item.mussel-sheet-focus")).ToHaveTextAsync("Insert 1 row(s) above");
         await sample.Keyboard.PressAsync("Enter");
         await Expect(sample.Log.First).ToHaveTextAsync("Insert 1 row(s) at row 4");
@@ -748,6 +1019,55 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await SamplePage.RightClickAsync(sample.Cell(6, 2));
         await sample.MenuItem("paste").ClickAsync();
         await Expect(sample.Page.Locator(".mussel-sheet-tip")).ToHaveTextAsync("Could not paste from the menu. Press Ctrl+V to paste.");
+        await SamplePage.RightClickAsync(sample.Cell(6, 2));
+        await sample.MenuItem("pasteRowsBelow").ClickAsync();
+        await Expect(sample.Page.Locator(".mussel-sheet-tip")).ToHaveTextAsync("Could not paste from the menu. Insert rows, then press Ctrl+V to paste.");
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "10");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheMenuInsertsRowsForAPasteThatOneUndoTakesBack(string mode)
+    {
+        var sample = await OpenAsync("form", mode);
+        await sample.FakeAsyncClipboardAsync();
+        var outline = sample.Page.Locator(".mussel-sheet-copy-range:not([hidden])");
+
+        await sample.Cell(3, 0).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Shift+ArrowRight");
+        await sample.Keyboard.PressAsync("Shift+ArrowRight");
+        await sample.Keyboard.PressAsync("Shift+F10");
+        await sample.MenuItem("copy").ClickAsync();
+        await sample.WaitForClipboardAsync("Notebook PC\t2\t128000\r\nMouse\t5\t2400\r\n");
+        await Expect(outline).ToHaveCountAsync(1);
+
+        await SamplePage.RightClickAsync(sample.Cell(5, 0));
+        await sample.MenuItem("pasteRowsAbove").ClickAsync();
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "12");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: A6:C7");
+        await Expect(sample.Cell(5, 0)).ToHaveTextAsync("Notebook PC");
+        await Expect(sample.Cell(6, 3)).ToHaveTextAsync("12,000");
+        await Expect(sample.Cell(7, 0)).ToHaveTextAsync("Monitor");
+        await Expect(sample.Cell(10, 3)).ToHaveTextAsync("600,000");
+        await Expect(outline).ToHaveCountAsync(0);
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "10");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
+        await Expect(sample.Cell(5, 0)).ToHaveTextAsync("Monitor");
+        await Expect(sample.Cell(8, 3)).ToHaveTextAsync("332,000");
+
+        await sample.Page.EvaluateAsync("() => { window.fakeClipboard.text = '9'; }");
+        await sample.Cell(4, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("Shift+ArrowDown");
+        await sample.Keyboard.PressAsync("Shift+F10");
+        await sample.MenuItem("pasteRowsBelow").ClickAsync();
+        await Expect(sample.Grid).ToHaveAttributeAsync("aria-rowcount", "12");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B7:B8");
+        await Expect(sample.Cell(5, 1)).ToHaveTextAsync("2");
+        await Expect(sample.Cell(6, 1)).ToHaveTextAsync("9");
+        await Expect(sample.Cell(7, 1)).ToHaveTextAsync("9");
     }
 
     [Fact]
@@ -2870,7 +3190,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
-    public async Task APastePastTheLastRowAddsRowsThatUndoTakesBackAfterTheValues(string mode)
+    public async Task APastePastTheLastRowAddsRowsThatOneUndoTakesBackWithTheValues(string mode)
     {
         var sample = await OpenAsync("input-columns", mode);
 
@@ -2885,11 +3205,14 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Log.Filter(new() { HasText = "Add 2 row(s) for the paste" })).ToHaveCountAsync(1);
 
         await sample.Keyboard.PressAsync("Control+z");
-        await Expect(sample.Cell(201, 1)).ToHaveTextAsync(String.Empty);
+        await Expect(sample.Cell(200, 1)).ToHaveCountAsync(0);
         await Expect(sample.Cell(199, 1)).ToHaveTextAsync("4");
-        await sample.Keyboard.PressAsync("Control+z");
-        await Expect(sample.Cell(201, 1)).ToHaveCountAsync(0);
         await Expect(sample.Cell(199, 2)).ToHaveTextAsync("500");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B200");
+
+        await sample.Keyboard.PressAsync("Control+y");
+        await Expect(sample.Cell(199, 1)).ToHaveTextAsync("1");
+        await Expect(sample.Cell(201, 3)).ToHaveTextAsync("900");
     }
 
     [Fact]
@@ -3265,11 +3588,11 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
                 const { controller, sink, map, answer, callsOf } = window.script;
                 controller.moveTo(1, 0);
                 controller.startInput('abc');
-                controller.setMap(map(5), [], 2);
+                controller.setMap(map(5), [], 2, 2);
                 const dropped = [controller.state, sink.value];
                 controller.startInput('def');
                 sink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-                controller.setMap(map(5), [], 3);
+                controller.setMap(map(5), [], 3, 3);
                 answer('CommitAsync', { ok: false, error: 'Not editable', stored: false });
                 await new Promise(resolve => setTimeout(resolve, 0));
                 return JSON.stringify({ dropped, after: [controller.state, sink.value, controller.row], commits: callsOf('CommitAsync') });

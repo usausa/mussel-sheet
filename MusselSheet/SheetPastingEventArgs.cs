@@ -10,15 +10,18 @@ public sealed class SheetPastingEventArgs : EventArgs
 
     public int OverflowRows { get; }
 
+    public int InsertedRows { get; }
+
     public bool AddRows { get; set; }
 
     public bool Cancel { get; set; }
 
-    internal SheetPastingEventArgs(Sheet sheet, CellRange range, IReadOnlyList<IReadOnlyList<string>> values, int overflowRows)
+    internal SheetPastingEventArgs(Sheet sheet, CellRange range, IReadOnlyList<IReadOnlyList<string>> values, int overflowRows, int insertedRows)
     {
         Sheet = sheet;
         Range = range;
         Values = values;
         OverflowRows = overflowRows;
+        InsertedRows = insertedRows;
     }
 }

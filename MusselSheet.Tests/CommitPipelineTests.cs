@@ -96,7 +96,7 @@ public sealed class CommitPipelineTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.ValidationMode, mode));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        var result = await cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "B1", false, true, null, cut.Instance.SheetGeneration));
+        var result = await cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "B1", false, true, null, cut.Instance.ShiftLog.Version));
 
         Assert.False(result.GetProperty("ok").GetBoolean());
         Assert.False(result.GetProperty("stored").GetBoolean());

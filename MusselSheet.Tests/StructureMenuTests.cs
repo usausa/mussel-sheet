@@ -62,6 +62,112 @@ public sealed class StructureMenuTests : BunitContext
         Assert.Equal(CellKind.Number, sheet.GetSettings(2, 1).Kind);
     }
 
+    [Theory]
+    [InlineData("insertRowsAbove", 2)]
+    [InlineData("insertRowsBelow", 3)]
+    public async Task UndoingAnInsertSelectsTheRowsWhereAHandlerMovedThem(string action, int index)
+    {
+        var sheet = FormSheet();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowInsertRows, true)
+            .Add(x => x.RowsInserting, static e => InsertBefore(e.Sheet)));
+
+        var result = await Change(cut, action, new CellRange(1, 0, 1, 1), 1, 1);
+
+        int[] inserted = [index, 1, index, 2, index, 2];
+        int[] selected = [2, 1, 2, 2];
+        Assert.Equal(inserted, result);
+        Assert.Equal(selected, await Undo(cut, false));
+        Assert.Equal("りんご", sheet.GetValue(2, 1));
+    }
+
+    [Theory]
+    [InlineData("insertColumnsLeft", 2)]
+    [InlineData("insertColumnsRight", 3)]
+    public async Task UndoingAnInsertSelectsTheColumnsWhereAHandlerMovedThem(string action, int index)
+    {
+        var sheet = FormSheet();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowInsertColumns, true)
+            .Add(x => x.ColumnsInserting, static e => InsertBefore(e.Sheet)));
+
+        var result = await Change(cut, action, new CellRange(1, 1, 2, 1), 2, 1);
+
+        int[] inserted = [2, index, 3, index, 3, index];
+        int[] selected = [2, 2, 3, 2];
+        Assert.Equal(inserted, result);
+        Assert.Equal(selected, await Undo(cut, false));
+        Assert.Equal(3m, sheet.GetValue(2, 2));
+    }
+
+    [Theory]
+    [InlineData("deleteRows", 0, new[] { 1, 1, 2, 2, 2, 2 }, new[] { 1, 1, 2, 2 })]
+    [InlineData("deleteColumns", 1, new[] { 1, 1, 2, 1, 2, 1 }, new[] { 1, 2, 2, 2 })]
+    public async Task UndoingADeleteSelectsTheCellsWhereAHandlerMovedThem(string action, int left, int[] deleted, int[] selected)
+    {
+        var sheet = FormSheet();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowDeleteRows, true)
+            .Add(x => x.AllowDeleteColumns, true)
+            .Add(x => x.RowsDeleting, static e => InsertBefore(e.Sheet))
+            .Add(x => x.ColumnsDeleting, static e => InsertBefore(e.Sheet)));
+
+        var result = await Change(cut, action, new CellRange(0, left, 1, 1), 1, 1);
+
+        Assert.Equal(deleted, result);
+        Assert.Equal(selected, await Undo(cut, false));
+        Assert.Equal(3m, sheet.GetValue(2, 2));
+    }
+
+    [Theory]
+    [InlineData("deleteRows", 5, 4)]
+    [InlineData("deleteColumns", 4, 5)]
+    public async Task NothingIsDeletedWhenAHandlerInsertsInsideTheRowsOrColumns(string action, int rows, int columns)
+    {
+        var sheet = new Sheet(4, 4);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowDeleteRows, true)
+            .Add(x => x.AllowDeleteColumns, true)
+            .Add(x => x.RowsDeleting, static e => e.Sheet.InsertRows(1, 1))
+            .Add(x => x.ColumnsDeleting, static e => e.Sheet.InsertColumns(1, 1)));
+
+        var result = await Change(cut, action, new CellRange(0, 0, 1, 1), 0, 0);
+
+        Assert.Null(result);
+        Assert.Equal((rows, columns), (sheet.RowCount, sheet.ColumnCount));
+        Assert.False(cut.Instance.CanUndo);
+    }
+
+    [Theory]
+    [InlineData("insertRowsAbove", 1, 1, 1, 5, 3)]
+    [InlineData("deleteRows", 1, 1, 1, 3, 3)]
+    [InlineData("insertColumnsLeft", 0, 3, 0, 5, 3)]
+    [InlineData("deleteColumns", 0, 3, 0, 5, 1)]
+    public async Task ACommandOnWholeRowsOrColumnsRunsWhenAHandlerInsertsAcrossThem(string action, int top, int bottom, int right, int rows, int columns)
+    {
+        var sheet = FormSheet();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowInsertRows, true)
+            .Add(x => x.AllowDeleteRows, true)
+            .Add(x => x.AllowInsertColumns, true)
+            .Add(x => x.AllowDeleteColumns, true)
+            .Add(x => x.RowsInserting, static e => e.Sheet.InsertColumns(1, 1))
+            .Add(x => x.RowsDeleting, static e => e.Sheet.InsertColumns(1, 1))
+            .Add(x => x.ColumnsInserting, static e => e.Sheet.InsertRows(1, 1))
+            .Add(x => x.ColumnsDeleting, static e => e.Sheet.InsertRows(1, 1)));
+
+        var result = await Change(cut, action, new CellRange(top, 0, bottom, right), top, 0);
+
+        Assert.NotNull(result);
+        Assert.Equal((rows, columns), (sheet.RowCount, sheet.ColumnCount));
+        Assert.True(cut.Instance.CanUndo);
+    }
+
     [Fact]
     public async Task DeletedRowsComeBackWithTheirValuesErrorsHeightsAndSettings()
     {
@@ -458,6 +564,12 @@ public sealed class StructureMenuTests : BunitContext
         sheet.Rows[1].Height = 30;
         sheet.SetValues(0, 0, [["品名", "数量"], ["りんご", 3m], ["みかん", 4m], ["合計", 7m]]);
         return sheet;
+    }
+
+    private static void InsertBefore(Sheet sheet)
+    {
+        sheet.InsertRows(0, 1);
+        sheet.InsertColumns(0, 1);
     }
 
     private static Task<int[]?> Change(IRenderedComponent<MusselSheetView> cut, string action, CellRange selection, int row, int column) =>

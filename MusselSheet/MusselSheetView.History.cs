@@ -23,13 +23,22 @@ public sealed partial class MusselSheetView
 
     private async Task<CellRange?> ApplyHistoryAsync(bool redo, bool shifts)
     {
-        var entry = redo ? history.TakeRedo() : history.TakeUndo();
-        var target = entry switch
+        CellRange? target = null;
+        using (HoldRender())
         {
-            CellsEdited edited => await ApplyEditAsync(edited, redo).ConfigureAwait(true),
-            StructureEdited structure => ApplyStructure(structure, redo, shifts),
-            _ => null
-        };
+            var entry = redo ? history.TakeRedo() : history.TakeUndo();
+            while (entry is not null)
+            {
+                var applied = entry switch
+                {
+                    CellsEdited edited => await ApplyEditAsync(edited, redo).ConfigureAwait(true),
+                    StructureEdited structure => ApplyStructure(structure, redo, shifts),
+                    _ => null
+                };
+                target = applied ?? target;
+                entry = redo ? history.TakeJoinedRedo(entry) : history.TakeJoinedUndo(entry);
+            }
+        }
 
         // Undo or redo may have added or removed rows, so send the new sheet map before JS moves
         await SyncMapAsync().ConfigureAwait(true);

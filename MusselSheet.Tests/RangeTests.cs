@@ -209,13 +209,102 @@ public sealed class RangeTests : BunitContext
 
         int[] area = [1, 0, 3, 1];
         int[] before = [1, 0, 1, 0];
-        Assert.Equal(area, await Undo(cut));
-        Assert.Equal(4, sheet.RowCount);
-        Assert.All(Values(sheet), Assert.Null);
         Assert.Equal(before, await Undo(cut));
         Assert.Equal(2, sheet.RowCount);
-        Assert.Equal(area, await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true)));
+        Assert.All(Values(sheet), Assert.Null);
+        Assert.False(cut.Instance.CanUndo);
+        Assert.Equal(area, await Redo(cut));
+        Assert.Equal(pasted, Values(sheet));
+        Assert.False(cut.Instance.CanRedo);
+    }
+
+    [Fact]
+    public async Task UndoingAPasteThatAddedRowsReportsTheValuesAndDoesNotDrawTheRowsEmpty()
+    {
+        var sheet = NumberSheet(1, 1);
+        var committed = new List<(CellChangeReason Reason, int Row, int Rows)>();
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.Pasting, static x => x.AddRows = true)
+            .Add(x => x.CellCommitted, x => committed.Add((x.Reason, x.Address.Row, sheet.RowCount))));
+        await Paste(cut, CellRange.Cell(0, 0), "1\r\n2\r\n");
+        committed.Clear();
+        var added = cut.FindComponents<RowView>()[1];
+        var drawn = added.RenderCount;
+
+        await Undo(cut);
+        var rows = cut.FindComponents<RowView>().Count;
+        await Redo(cut);
+
+        Assert.Equal(drawn, added.RenderCount);
+        Assert.Equal(1, rows);
+        (CellChangeReason, int, int)[] expected = [(CellChangeReason.Undo, 1, 2), (CellChangeReason.Undo, 0, 2), (CellChangeReason.Redo, 0, 2), (CellChangeReason.Redo, 1, 2)];
+        Assert.Equal(expected, committed);
+    }
+
+    [Fact]
+    public async Task UndoingAPasteTakesTheAddedRowsAwayEvenWhenAHandlerInsertsAbove()
+    {
+        var sheet = NumberSheet(1, 1);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.Pasting, static x => x.AddRows = true)
+            .Add(x => x.CellCommitted, x =>
+            {
+                if ((x.Reason == CellChangeReason.Undo) && (sheet.RowCount == 2))
+                {
+                    sheet.InsertRows(0, 1);
+                }
+            }));
+        await Paste(cut, CellRange.Cell(0, 0), "1\r\n2\r\n");
+        var first = sheet.Rows[0];
+
+        var undone = await Undo(cut);
+
+        int[] before = [1, 0, 1, 0];
+        Assert.Equal(before, undone);
+        Assert.Equal(2, sheet.RowCount);
+        Assert.Same(first, sheet.Rows[1]);
+        Assert.All(Values(sheet), Assert.Null);
+    }
+
+    [Fact]
+    public async Task UndoingAPasteLeavesAddedRowsThatTheAppSplit()
+    {
+        var sheet = NumberSheet(1, 1);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Pasting, static x => x.AddRows = true));
+        await Paste(cut, CellRange.Cell(0, 0), "1\r\n2\r\n3\r\n");
+        await cut.InvokeAsync(() => sheet.InsertRows(2, 1));
+
+        var undone = await Undo(cut);
+
+        int[] area = [0, 0, 3, 0];
+        Assert.Equal(area, undone);
         Assert.Equal(4, sheet.RowCount);
+        Assert.All(Values(sheet), Assert.Null);
+        Assert.False(cut.Instance.CanUndo);
+    }
+
+    [Fact]
+    public async Task AHandlerThatUndoesDuringAPasteLeavesTheValuesAsTheirOwnStep()
+    {
+        var sheet = NumberSheet(1, 1);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Pasting, static x => x.AddRows = true));
+        cut.Render(p => p.Add(x => x.CellCommitted, async x =>
+        {
+            if (x.Reason == CellChangeReason.Paste)
+            {
+                await cut.Instance.UndoAsync().ConfigureAwait(true);
+            }
+        }));
+
+        await Paste(cut, CellRange.Cell(0, 0), "1\r\n2\r\n");
+
+        Assert.Equal(1, sheet.RowCount);
+        Assert.Equal(1m, sheet.GetValue(0, 0));
+        await Undo(cut);
+        Assert.Null(sheet.GetValue(0, 0));
+        Assert.False(cut.Instance.CanUndo);
     }
 
     [Fact]
@@ -284,10 +373,9 @@ public sealed class RangeTests : BunitContext
         Assert.Equal(pasted, Values(sheet));
         int[] area = [2, 0, 4, 0];
         int[] before = [2, 0, 2, 0];
-        Assert.Equal(area, await Undo(cut));
         Assert.Equal(before, await Undo(cut));
         Assert.Equal(3, sheet.RowCount);
-        Assert.Equal(area, await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true)));
+        Assert.Equal(area, await Redo(cut));
     }
 
     [Fact]
@@ -337,14 +425,16 @@ public sealed class RangeTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        var range = await SendOversized(cut, x => bridge.PasteRangeAsync(0, 0, 0, 1, x, cut.Instance.SheetGeneration));
-        var fill = await SendOversized(cut, x => bridge.FillAsync(0, 0, 0, 1, null, x, cut.Instance.SheetGeneration));
-        var commit = await SendOversized(cut, x => bridge.CommitAsync(0, 0, null, false, false, x, cut.Instance.SheetGeneration));
-        var paste = await SendOversized(cut, x => bridge.PasteAsync(0, 0, null, false, x, cut.Instance.SheetGeneration));
-        var optimistic = await SendOversized(cut, x => bridge.CommitAsync(0, 1, null, true, false, x, cut.Instance.SheetGeneration));
+        var range = await SendOversized(cut, x => bridge.PasteRangeAsync(0, 0, 0, 1, x, cut.Instance.ShiftLog.Version));
+        var rows = await SendOversized(cut, x => bridge.PasteRowsAsync(0, 0, 0, 1, false, x, cut.Instance.ShiftLog.Version));
+        var fill = await SendOversized(cut, x => bridge.FillAsync(0, 0, 0, 1, null, x, cut.Instance.ShiftLog.Version));
+        var commit = await SendOversized(cut, x => bridge.CommitAsync(0, 0, null, false, false, x, cut.Instance.ShiftLog.Version));
+        var paste = await SendOversized(cut, x => bridge.PasteAsync(0, 0, null, false, x, cut.Instance.ShiftLog.Version));
+        var optimistic = await SendOversized(cut, x => bridge.CommitAsync(0, 1, null, true, false, x, cut.Instance.ShiftLog.Version));
 
         Assert.Equal(message, range.GetProperty("message").GetString());
         Assert.Equal(1, range.GetProperty("right").GetInt32());
+        Assert.Equal((message, 1), (rows.GetProperty("message").GetString(), rows.GetProperty("right").GetInt32()));
         Assert.Equal(message, fill.GetProperty("message").GetString());
         Assert.All([commit, paste, optimistic], x => Assert.False(x.GetProperty("ok").GetBoolean()));
         Assert.All([commit, paste, optimistic], x => Assert.Equal(message, x.GetProperty("error").GetString()));
@@ -479,6 +569,9 @@ public sealed class RangeTests : BunitContext
 
     private static Task<int[]?> Undo(IRenderedComponent<MusselSheetView> cut) =>
         cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(false));
+
+    private static Task<int[]?> Redo(IRenderedComponent<MusselSheetView> cut) =>
+        cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(true));
 
     private static async Task<JsonElement> SendOversized(IRenderedComponent<MusselSheetView> cut, Func<IJSStreamReference, Task<JsonElement>> send)
     {

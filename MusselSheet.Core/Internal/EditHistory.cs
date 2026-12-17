@@ -28,12 +28,18 @@ internal sealed class EditHistory
 
     public IEnumerable<EditEntry> RedoOrder => redo;
 
-    public void Record(EditEntry entry)
+    public void Record(EditEntry entry, EditEntry? joinedTo = null)
     {
+        entry.JoinedTo = ReferenceEquals(undo.Last?.Value, joinedTo) ? joinedTo : null;
         undo.AddLast(entry);
-        while (undo.Count > Math.Max(Limit, 0))
+        var limit = Math.Max(Limit, 0);
+        while ((undo.Count > limit) && (undo.Count(x => x.JoinedTo is null) > limit))
         {
-            undo.RemoveFirst();
+            do
+            {
+                undo.RemoveFirst();
+            }
+            while (undo.First?.Value.JoinedTo is not null);
         }
 
         redo.Clear();
@@ -62,6 +68,12 @@ internal sealed class EditHistory
         return entry;
     }
 
+    public EditEntry? TakeJoinedUndo(EditEntry taken) =>
+        (taken.JoinedTo is { } joined) && ReferenceEquals(undo.Last?.Value, joined) ? TakeUndo() : null;
+
+    public EditEntry? TakeJoinedRedo(EditEntry taken) =>
+        redo.TryPeek(out var next) && ReferenceEquals(next.JoinedTo, taken) ? TakeRedo() : null;
+
     public void Clear()
     {
         Generation++;
@@ -70,7 +82,10 @@ internal sealed class EditHistory
     }
 }
 
-internal abstract record EditEntry;
+internal abstract record EditEntry
+{
+    public EditEntry? JoinedTo { get; set; }
+}
 
 internal sealed record CellsEdited(IReadOnlyList<CellChange> Changes, EditArea? Area = null) : EditEntry;
 

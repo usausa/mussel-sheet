@@ -101,6 +101,36 @@ public sealed class RowAndClipboardTests : BunitContext
     }
 
     [Fact]
+    public async Task UndoingAnAddedRowReturnsToTheCellWhereAHandlerMovedIt()
+    {
+        var cut = RenderInserting(static x =>
+        {
+            x.InsertRows(0, 1);
+            x.InsertColumns(0, 1);
+        });
+
+        Assert.True(await AddRow(cut, 1, 1));
+
+        int[] newCell = [3, 2, 3, 2];
+        int[] enterCell = [2, 2, 2, 2];
+        Assert.Equal(enterCell, await Undo(cut, false));
+        Assert.Equal(newCell, await Undo(cut, true));
+    }
+
+    [Fact]
+    public async Task NoRowIsAddedWhenAHandlerDeletesTheRowOrTheColumnOfTheCell()
+    {
+        var row = RenderInserting(static x => x.DeleteRows(1, 1));
+        var column = RenderInserting(static x => x.DeleteColumns(1, 1));
+
+        Assert.False(await AddRow(row, 1, 1));
+        Assert.False(await AddRow(column, 1, 1));
+
+        Assert.Equal((2, 3), (row.Instance.Sheet.RowCount, column.Instance.Sheet.RowCount));
+        Assert.All([row, column], static x => Assert.False(x.Instance.CanUndo));
+    }
+
+    [Fact]
     public async Task RowRemovedByTheAppIsNotRestored()
     {
         var sheet = DetailSheet();
@@ -213,4 +243,10 @@ public sealed class RowAndClipboardTests : BunitContext
 
     private IRenderedComponent<MusselSheetView> RenderSheet(Sheet sheet, SheetLastRowEnterMode lastRowEnter = SheetLastRowEnterMode.AddRow) =>
         Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.LastRowEnterMode, lastRowEnter));
+
+    private IRenderedComponent<MusselSheetView> RenderInserting(Action<Sheet> inserting) =>
+        Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, DetailSheet())
+            .Add(x => x.LastRowEnterMode, SheetLastRowEnterMode.AddRow)
+            .Add(x => x.RowsInserting, x => inserting(x.Sheet)));
 }
