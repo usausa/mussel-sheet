@@ -5389,9 +5389,11 @@ class SheetController {
         this.endDrag();
         const move = e => this.onDragMove(e);
         const up = e => this.endDrag(e);
+        const scroll = () => this.dragTo();
         window.addEventListener('mousemove', move);
         window.addEventListener('mouseup', up);
-        this.drag = { mode, move, up, x: null, y: null, timer: setInterval(() => this.autoScroll(), AUTO_SCROLL_MS) };
+        window.addEventListener('scroll', scroll, true);
+        this.drag = { mode, move, up, scroll, x: null, y: null, timer: setInterval(() => this.autoScroll(), AUTO_SCROLL_MS) };
     }
 
     onDragMove(e) {
@@ -5459,10 +5461,17 @@ class SheetController {
             return;
         }
 
+        if (e && (this.drag.x !== null)) {
+            this.drag.x = e.clientX;
+            this.drag.y = e.clientY;
+            this.dragTo();
+        }
+
         const { mode, source, target } = this.drag;
         clearInterval(this.drag.timer);
         window.removeEventListener('mousemove', this.drag.move);
         window.removeEventListener('mouseup', this.drag.up);
+        window.removeEventListener('scroll', this.drag.scroll, true);
         this.drag = null;
         if (mode === 'fill') {
             this.placeFillRange(null);

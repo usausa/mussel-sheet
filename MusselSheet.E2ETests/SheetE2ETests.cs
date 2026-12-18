@@ -1851,6 +1851,79 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell(2, 2)).ToHaveTextAsync(string.Empty);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task CellsDraggedWhileTheWheelScrollsTheSheetAreSelectedUpToThePointer(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+        var from = await SamplePage.RectAsync(sample.Cell(2, 1));
+        var to = await SamplePage.RectAsync(sample.Cell(6, 1));
+        var x = to[0] + (to[2] / 2f);
+        var y = to[1] + (to[3] / 2f);
+
+        await sample.Page.Mouse.MoveAsync(from[0] + (from[2] / 2f), from[1] + (from[3] / 2f));
+        await sample.Page.Mouse.DownAsync();
+        await sample.Page.Mouse.MoveAsync(x, y, new() { Steps = 8 });
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B7");
+
+        await sample.Page.Mouse.WheelAsync(0, 200);
+        await sample.Page.WaitForFunctionAsync("() => document.querySelector('.mussel-sheet-viewport').scrollTop >= 199.5");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B15");
+
+        await sample.Page.Mouse.UpAsync();
+        Assert.True(await CoversAsync(sample, ".mussel-sheet-selection", x, y));
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B15");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFillDraggedWhileTheWheelScrollsTheSheetReachesThePointer(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+        var to = await SamplePage.RectAsync(sample.Cell(6, 1));
+        var x = to[0] + (to[2] / 2f);
+        var y = to[1] + (to[3] / 2f);
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Page.Locator(".mussel-sheet-fill").HoverAsync();
+        await sample.Page.Mouse.DownAsync();
+        await sample.Page.Mouse.MoveAsync(x, y, new() { Steps = 8 });
+        Assert.True(await CoversAsync(sample, ".mussel-sheet-fill-range", x, y));
+
+        await sample.Page.Mouse.WheelAsync(0, 200);
+        await sample.Page.WaitForFunctionAsync("() => document.querySelector('.mussel-sheet-viewport').scrollTop >= 199.5");
+        await sample.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        Assert.True(await CoversAsync(sample, ".mussel-sheet-fill-range", x, y));
+
+        await sample.Page.Mouse.UpAsync();
+        await Expect(sample.Cell(14, 1)).ToHaveTextAsync("3");
+        await Expect(sample.Cell(15, 1)).ToHaveTextAsync("16");
+    }
+
+    [Fact]
+    public async Task CellsDraggedWhileThePageScrollsAreSelectedUpToThePointer()
+    {
+        var sample = await OpenAsync("large-sheets", "server");
+        await sample.Page.EvaluateAsync("() => { const spacer = document.createElement('div'); spacer.style.width = '1px'; spacer.style.height = '3000px'; document.body.appendChild(spacer); }");
+        var from = await SamplePage.RectAsync(sample.Cell(2, 1));
+        var to = await SamplePage.RectAsync(sample.Cell(6, 1));
+        var x = to[0] + (to[2] / 2f);
+        var y = to[1] + (to[3] / 2f);
+
+        await sample.Page.Mouse.MoveAsync(from[0] + (from[2] / 2f), from[1] + (from[3] / 2f));
+        await sample.Page.Mouse.DownAsync();
+        await sample.Page.Mouse.MoveAsync(x, y, new() { Steps = 8 });
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B7");
+
+        await sample.Page.EvaluateAsync("by => window.scrollBy(0, by)", 100);
+        await sample.Page.WaitForFunctionAsync("by => window.scrollY >= by - 0.5", 100);
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B11");
+
+        await sample.Page.Mouse.UpAsync();
+        Assert.True(await CoversAsync(sample, ".mussel-sheet-selection", x, y));
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:B11");
+    }
+
     [Fact]
     public async Task ObjectBindingWorks()
     {
@@ -4480,6 +4553,11 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Page.Locator(".mud-input-control.mud-select").Filter(new() { HasText = label }).ClickAsync().ConfigureAwait(true);
         await sample.Page.Locator(".mud-popover-open .mud-list-item").Filter(new() { HasText = item }).ClickAsync().ConfigureAwait(true);
     }
+
+    private static Task<bool> CoversAsync(SamplePage sample, string selector, float x, float y) =>
+        sample.Page.EvaluateAsync<bool>(
+            "([selector, x, y]) => [...document.querySelectorAll(selector)].some((e) => { const b = e.getBoundingClientRect(); return !e.hidden && (x >= b.left) && (x <= b.right) && (y >= b.top) && (y <= b.bottom); })",
+            new object[] { selector, x, y });
 
     private async Task<SamplePage> OpenHoldingCommitsAsync()
     {
