@@ -101,6 +101,14 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right, ref row, ref column), static () => null, () => view.ChangeStructureAsync(action, top, left, bottom, right, row, column));
 
     [JSInvokable]
+    public Task ResizeAsync(string axis, int first, int last, int index, int size, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, axis, ref first, ref last, ref index), () => view.ResizeAsync(AxisOf(axis), first, last, index, size));
+
+    [JSInvokable]
+    public Task FitAsync(string axis, int first, int last, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, axis, ref first, ref last), () => view.FitAsync(AxisOf(axis), first, last));
+
+    [JSInvokable]
     public Task<JsonElement> ToggleAsync(int row, int column, int version) =>
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () => SheetScriptJson.ToElement(await view.ToggleAsync(row, column).ConfigureAwait(true)));
 
@@ -199,6 +207,8 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
     }
 
     private Task SyncMovedAsync(ScriptShift[] shifts) => shifts.Length > 0 ? view.SyncMapAsync() : Task.CompletedTask;
+
+    private static Axis AxisOf(string name) => name == "row" ? Axis.Row : Axis.Column;
 
     private JsonElement Rejected() => SheetScriptJson.ToElement(view.Rejected);
 

@@ -4,7 +4,7 @@ using System.Globalization;
 
 using MusselSheet.Internal;
 
-public sealed class SheetRow
+public sealed class SheetRow : ISizedLine
 {
     private int? height;
 
@@ -58,4 +58,12 @@ public sealed class SheetRow
     internal CellData?[] Cells { get; set; }
 
     internal int ContentVersion { get; set; }
+
+    int? ISizedLine.Size
+    {
+        get => height;
+        set => height = value;
+    }
+
+    int ISizedLine.ActualSize => ActualHeight;
 }

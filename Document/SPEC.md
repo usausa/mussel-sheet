@@ -258,6 +258,8 @@ Arrows and the mouse ignore groups.
 | Shift+click, drag | Extends the selection, and a drag scrolls at the edges. Shift+click in input or edit commits and moves instead |
 | Click a header | Selects the row or column. The active cell goes to its first visible cell. Shift or a drag extends by whole rows or columns |
 | Click the top left corner | Selects all. The active cell stays |
+| Drag the right edge of a column header, or the bottom edge of a row header | Resizes the column or row (Column widths and row heights) |
+| Double-click such an edge | Fits the column or row to its contents (Column widths and row heights) |
 
 ## 🔲 Selection
 
@@ -276,7 +278,7 @@ Copy works in ready and uses the edit text. Read-only cells can be copied, and c
 
 In the table, `Text`, `Mask`, `AutoComplete` and `List` cells carry `mso-number-format:"\@"`, and line breaks become `<br>`.
 
-After a copy, a moving dashed line in `--mussel-sheet-copy-color` marks the copied cells, and stops moving with `prefers-reduced-motion`. It stays while the selection moves and through pastes, and ends with Esc, input or edit, any other change from the sheet (a clear, a fill, a checkbox toggle, an insert or delete, undo and redo), a new `Sheet` or rows and columns the app inserted or deleted, and a copy or cut elsewhere on the page. A cut has no line, as it clears the cells at once, and a copy in another program does not end it.
+After a copy, a moving dashed line in `--mussel-sheet-copy-color` marks the copied cells, and stops moving with `prefers-reduced-motion`. It stays while the selection moves and through pastes, and ends with Esc, input or edit, any other change from the sheet (a clear, a fill, a checkbox toggle, an insert or delete, a resize, undo and redo), a new `Sheet` or rows and columns the app inserted or deleted, and a copy or cut elsewhere on the page. A cut has no line, as it clears the cells at once, and a copy in another program does not end it.
 
 > Note: `mso-number-format` makes Excel keep leading zeros and a leading `=` as text. Copying undrawn cells, and copying while a change is still on its way to C#, uses the asynchronous clipboard, and if the browser refuses, nothing is copied. Where there is no asynchronous clipboard, the drawn text is copied. A cut clears the cells only after the clipboard took them.
 
@@ -353,12 +355,36 @@ It opens by right-click, Shift+F10 or the menu key. A right-click outside the se
 
 `RowsInserting`, `RowsDeleting`, `ColumnsInserting` and `ColumnsDeleting` come first, and `Cancel` stops them. New rows and columns inherit from the first selected one when inserted above or left, and from the last when below or right. The inserted part, as wide as the old selection, ends up selected, with the active cell in its first row or column. After a delete, the same position stays selected.
 
+## 📐 Column widths and row heights
+
+With `AllowResizeColumns`, the right edge of a column header can be dragged, and with `AllowResizeRows`, the bottom edge of a row header. The sheet shows the new size during the drag, and the release stores it in `SheetColumn.Width` or `SheetRow.Height`.
+
+- The smallest size is 24 pixels for a column and 16 for a row, or the size before when that is smaller. There is no largest size. A row or column of size 0 has no edge.
+- With whole columns selected, dragging the edge of one of them gives all of them the same width on release. Whole rows work alike.
+- A drag starts after 3 pixels, and Esc ends it without a change. In input or edit the commit comes first, and a `Stay` error keeps the state.
+- The drag follows its row or column when the app inserts or deletes others, and ends without a change when the app deletes it or replaces `Sheet`.
+
+A double-click on an edge fits the column or row to its contents, also to cells that are not drawn. With whole columns or rows selected, each of them fits its own contents.
+
+| Fitted | Size |
+|---|---|
+| A column | The widest of its header and the shown texts of its cells. With `WrapText`, a cell counts as its longest line. Of the cells with the same font, `CssClass` and indent, the 20 longest texts are measured, by the count of `MaxByteLength` |
+| A row | The highest of its cells, but not lower than `DefaultRowHeight`. With `WrapText`, a cell counts at the width of its column, and the others as one line |
+
+- Merged cells, cells of `CustomDisplay` and ▼ are not measured. A column leaves out its cells in rows of size 0, and a row its cells in columns of size 0. A row without text keeps its height, and a column without text keeps its width unless its `Header` is set.
+- The smallest sizes are the same as for a drag. A sheet that is not shown keeps its sizes.
+
+Each drag or double-click is one undo step and one `Changed`. `DefaultColumnWidth` and `DefaultRowHeight` stay.
+
+> Note: Web fonts still loading are not waited for, so a double-click before they arrive measures the font shown until then.
+
 ## ⏪ Undo
 
-Each view has its own history, up to `UndoLimit`. A new `Sheet` clears it, and so does a binding that changes what the cells or rows show: a new binding, a replaced list, a reset, a replaced item, or `Refresh()` that changes which item a row shows. Each user operation is one step: value changes and rows or columns the user inserted or deleted. Anything the app does, binding updates and computed values are not recorded.
+Each view has its own history, up to `UndoLimit`. A new `Sheet` clears it, and so does a binding that changes what the cells or rows show: a new binding, a replaced list, a reset, a replaced item, or `Refresh()` that changes which item a row shows. Each user operation is one step: value changes, rows or columns the user inserted or deleted, and sizes the user changed. Anything the app does, binding updates and computed values are not recorded.
 
 - A value step restores the value, `InputText` and error mark, and selects the cell, or for a range operation the whole operated range. It raises `CellCommitted` with `Undo` or `Redo`, runs no rules and raises no `CellCommitting`. It runs inside `BeginUpdate`, as range operations do (Commit and validation).
 - A structure step brings back the same rows and columns with values, error marks, sizes, settings and merges, and restores the selection. It raises no `RowsInserting` or similar events.
+- A size step restores the sizes, and the selection stays.
 - Steps follow their rows and columns through the app's inserts and deletes. A cell that is gone or covered by a merge is skipped. A returning row puts its values back into their columns: a column inserted meanwhile stays empty, and the value of a deleted column does not return.
 - Rules the app appended after a structure step stay. The rules a step remembers follow the rows and columns the app inserts and deletes later, rows a detail adds with `inheritSettings: false` included, so returning rows get their own settings back. A step that cannot follow such a change, because the row or column it goes back next to is out of the sheet then or the new rows take their settings from its rows, forgets them, and returning rows inherit from an adjacent row. The merges a step remembers follow the same way; a step that cannot follow puts back none of its merges, so no merge lands on other cells. Merges the app adds or removes after the step stay that way, and the step puts back only its own merges that overlap no other merge.
 - A structure step does nothing if the app removed its rows or the row above them, inserted rows between them, merged cells across the place they go back to, or a row it would remove shows an element of a read-only list.
@@ -604,7 +630,7 @@ The first form the text fits decides, so `13:30 PM` is rejected.
 - `Width` and `Height`: a fixed size scrolls inside with headers in view. With both `auto` the sheet does not scroll, and headers and frozen parts stick with the page scroll.
 - A fixed `Height` draws only visible rows and `OverscanCount` more, and a fixed `Width` only visible columns and `OverscanColumnCount` more. Row heights may differ. Keys, the selection and the editor also work on undrawn cells.
 - `FrozenRows` and `FrozenColumns` of the view override those of the sheet. Counts above the sheet size freeze everything. Inserts and deletes do not change the counts. Frozen parts are always drawn, with a line at the boundary.
-- Text is clipped at the cell edge. With `WrapText` it wraps and keeps line breaks. Row height never adjusts.
+- Text is clipped at the cell edge. With `WrapText` it wraps and keeps line breaks. The row height does not adjust by itself.
 - `General` aligns `Number`, `Date` and `Time` right, `Checkbox` center, and others left.
 - `IndentLevel` adds one character width per level from the aligned side. Centered text ignores it.
 - `ReadOnly` cells have their own background and text color, and `FillColor` and `FontColor` win over them.

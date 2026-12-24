@@ -39,6 +39,35 @@ internal sealed record ScriptShift(string Axis, int Index, int Count)
         return true;
     }
 
+    public static bool Follow(ScriptShift[] shifts, string axis, ref int first, ref int last)
+    {
+        foreach (var shift in shifts.Where(x => x.Axis == axis))
+        {
+            if (!shift.Move(ref first, ref last))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool Follow(ScriptShift[] shifts, string axis, ref int first, ref int last, ref int index)
+    {
+        foreach (var shift in shifts.Where(x => x.Axis == axis))
+        {
+            index = shift.Place(index);
+        }
+
+        if (!Follow(shifts, axis, ref first, ref last))
+        {
+            return false;
+        }
+
+        index = Math.Clamp(index, first, last);
+        return true;
+    }
+
     private bool Move(ref int first, ref int last)
     {
         if (Count > 0)

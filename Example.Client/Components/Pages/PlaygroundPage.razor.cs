@@ -24,6 +24,8 @@ public sealed partial class PlaygroundPage
 
     private bool allowColumns;
 
+    private bool allowResize;
+
     private string height = "auto";
 
     private SheetMoveDirection moveAfterReturnDirection = SheetMoveDirection.Down;

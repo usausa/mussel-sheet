@@ -124,6 +124,10 @@ public sealed class ScriptJsonTests
             false,
             true,
             false,
+            24,
+            16,
+            true,
+            false,
             1,
             2,
             new Dictionary<string, string?> { ["F4"] = "edit" },
@@ -133,12 +137,22 @@ public sealed class ScriptJsonTests
 
         var json = SheetScriptJson.ToElement(options);
 
-        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "groupEnd", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowFill", "autoComplete", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
+        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "groupEnd", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowResizeColumns", "allowResizeRows", "minColumnWidth", "minRowHeight", "allowFill", "autoComplete", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
         Assert.Equal(names, json.EnumerateObject().Select(static x => x.Name));
         Assert.Equal("edit", json.GetProperty("readyKeys").GetProperty("F4").GetString());
         Assert.Equal("cut", json.GetProperty("hiddenMenuItems")[0].GetString());
         Assert.Equal("log", json.GetProperty("menuItems")[0].GetProperty("value").GetString());
         Assert.Equal("Log", json.GetProperty("menuItems")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public void MeasuresUseTheNamesTheScriptReads()
+    {
+        var measure = new ScriptMeasure([new MeasureStyle("a", "b", "c"), new MeasureStyle("d")], [new MeasureBlock(0, 100, ["x", "y"]), new MeasureBlock(1, null, ["z"])]);
+
+        Assert.Equal(
+            """{"styles":[{"class":"a","css":"b","check":"c"},{"class":"d"}],"blocks":[{"style":0,"width":100,"texts":["x","y"]},{"style":1,"texts":["z"]}]}""",
+            SheetScriptJson.ToElement(measure).GetRawText());
     }
 
     [Fact]

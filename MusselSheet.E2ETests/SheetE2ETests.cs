@@ -4548,6 +4548,523 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         Assert.Equal("""{"kept":["custom",0],"commits":1,"state":"ready"}""", result);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ASheetIsDrawnWhileAnEdgeIsDraggedAsItIsAfterTheRelease(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+
+        foreach (var (rows, index, left, top, moved) in new[] { (false, 2, 0, 0, 60), (false, 0, 300, 0, -50), (false, 27, 2300, 2200, 45), (false, 28, 2300, 2200, -300), (true, 3, 0, 0, 30), (true, 0, 300, 400, 20), (true, 101, 2300, 2200, 25), (true, 103, 2300, 2200, -20) })
+        {
+            await sample.ScrollSheetAsync(left, top);
+            var header = rows ? sample.RowHeader(index) : sample.ColumnHeader(index);
+            await Expect(header).ToHaveCountAsync(1);
+            var before = await LayoutAsync(sample);
+            await DragEdgeAsync(sample, header, rows, moved);
+            var dragged = await LayoutAsync(sample);
+
+            await ReleaseSizeAsync(sample);
+
+            Assert.NotEqual(before, dragged);
+            Assert.Equal(dragged, await LayoutAsync(sample));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingAnEdgeResizesTheRowOrColumnBeforeItInOneStep(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+        await sample.RecordCallsAsync();
+
+        await DragEdgeAsync(sample, sample.ColumnHeader(2), false, 40);
+        await ReleaseSizeAsync(sample);
+        await DragEdgeAsync(sample, sample.RowHeader(4), true, 16);
+        await ReleaseSizeAsync(sample);
+
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "140px");
+        await Expect(sample.ColumnHeader(3)).ToHaveCSSAsync("width", "100px");
+        await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "40px");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B1");
+        Assert.Equal(2, (await sample.CallsAsync()).Count(static x => x == "ResizeAsync"));
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "24px");
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "100px");
+        await sample.Keyboard.PressAsync("Control+y");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "140px");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingAnEdgeInsideAWholeSelectionResizesAllOfIt(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+
+        await sample.ColumnHeader(2).ClickAsync();
+        await sample.ColumnHeader(4).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await DragEdgeAsync(sample, sample.ColumnHeader(3), false, -40);
+        await Expect(sample.ColumnHeader(3)).ToHaveCSSAsync("width", "60px");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "100px");
+        await ReleaseSizeAsync(sample);
+
+        foreach (var column in new[] { 2, 3, 4 })
+        {
+            await Expect(sample.ColumnHeader(column)).ToHaveCSSAsync("width", "60px");
+        }
+
+        await Expect(sample.ColumnHeader(5)).ToHaveCSSAsync("width", "100px");
+        await DragEdgeAsync(sample, sample.ColumnHeader(5), false, 20);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.ColumnHeader(5)).ToHaveCSSAsync("width", "120px");
+        await Expect(sample.ColumnHeader(4)).ToHaveCSSAsync("width", "60px");
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await sample.Keyboard.PressAsync("Control+z");
+        foreach (var column in new[] { 2, 3, 4, 5 })
+        {
+            await Expect(sample.ColumnHeader(column)).ToHaveCSSAsync("width", "100px");
+        }
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Cell(4, 3).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await DragEdgeAsync(sample, sample.RowHeader(3), true, 10);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.RowHeader(3)).ToHaveCSSAsync("height", "34px");
+        await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "24px");
+        await Expect(sample.Selection).ToHaveTextAsync("Selection: B3:D5");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task NothingIsSentForAnEdgeThatIsNotDraggedOrIsEscaped(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+        await sample.RecordCallsAsync();
+
+        await DragEdgeAsync(sample, sample.ColumnHeader(2), false, 2);
+        await sample.Page.Mouse.UpAsync();
+        await DragEdgeAsync(sample, sample.ColumnHeader(2), false, 40);
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "140px");
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "100px");
+        await sample.Page.Mouse.UpAsync();
+        await DragEdgeAsync(sample, sample.RowHeader(2), true, 30);
+        await Expect(sample.RowHeader(2)).ToHaveCSSAsync("height", "54px");
+        await sample.Keyboard.PressAsync("ArrowDown");
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Page.Mouse.UpAsync();
+
+        await Expect(sample.RowHeader(2)).ToHaveCSSAsync("height", "24px");
+        await sample.Keyboard.PressAsync("ArrowRight");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C1");
+        Assert.DoesNotContain("ResizeAsync", await sample.CallsAsync());
+    }
+
+    [Fact]
+    public async Task AnEdgeStopsAtTheSmallestSizeAndDrawsTheColumnsThatComeIntoView()
+    {
+        var sample = await OpenAsync("large-sheets", "server");
+        await DragEdgeAsync(sample, sample.ColumnHeader(2), false, 400);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "500px");
+        await Expect(sample.ColumnHeader(9)).ToHaveCountAsync(0);
+
+        await DragEdgeAsync(sample, sample.ColumnHeader(2), false, -490);
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "24px");
+        await Expect(sample.ColumnHeader(9)).ToBeInViewportAsync();
+        await Expect(sample.Cell(3, 9)).ToHaveTextAsync("36");
+        var dragged = await LayoutAsync(sample);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "24px");
+        Assert.Equal(dragged, await LayoutAsync(sample));
+
+        await DragEdgeAsync(sample, sample.RowHeader(2), true, -50);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.RowHeader(2)).ToHaveCSSAsync("height", "16px");
+    }
+
+    [Fact]
+    public async Task TheCursorShowsWhichEdgeCanBeDragged()
+    {
+        var sample = await OpenAsync("large-sheets", "server");
+        var root = sample.Page.Locator(".mussel-sheet");
+        var column = await SamplePage.RectAsync(sample.ColumnHeader(3));
+        var row = await SamplePage.RectAsync(sample.RowHeader(3));
+
+        await sample.Page.Mouse.MoveAsync(column[0] + 50, column[1] + 12);
+        await Expect(root).Not.ToHaveAttributeAsync("data-resize", new Regex(".*"));
+        await sample.Page.Mouse.MoveAsync(column[0] + 1, column[1] + 12);
+        await Expect(sample.ColumnHeader(3)).ToHaveCSSAsync("cursor", "col-resize");
+        await Expect(sample.Cell(3, 3)).ToHaveCSSAsync("cursor", "cell");
+        await sample.Page.Mouse.MoveAsync(row[0] + 10, row[1] + 23);
+        await Expect(sample.RowHeader(3)).ToHaveCSSAsync("cursor", "row-resize");
+        await sample.Page.Mouse.DownAsync();
+        await Expect(sample.Cell(3, 3)).ToHaveCSSAsync("cursor", "row-resize");
+        await sample.Page.Mouse.UpAsync();
+        await Expect(sample.RowHeader(3)).ToHaveCSSAsync("cursor", "row-resize");
+        await Expect(sample.Cell(3, 3)).ToHaveCSSAsync("cursor", "cell");
+        await sample.Page.Mouse.MoveAsync(5, 5);
+        await Expect(root).Not.ToHaveAttributeAsync("data-resize", new Regex(".*"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingAnEdgeWhileEditingCommitsTheTextFirst(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowResizeColumns, AllowResizeRows").CheckAsync();
+
+        await sample.Cell(2, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("77");
+        await DragEdgeAsync(sample, sample.ColumnHeader(1), false, 30);
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("77");
+        await Expect(sample.ColumnHeader(1)).ToHaveCSSAsync("width", "130px");
+
+        await sample.Keyboard.TypeAsync("-5");
+        await DragEdgeAsync(sample, sample.ColumnHeader(1), false, 30);
+        await sample.Page.Mouse.UpAsync();
+        await Expect(sample.Page.Locator(".mussel-sheet-tip")).ToBeVisibleAsync();
+        await Expect(sample.ColumnHeader(1)).ToHaveCSSAsync("width", "130px");
+        await Expect(sample.Page.Locator(".mussel-sheet-sink")).ToHaveValueAsync("-5");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ADraggedRowIsFollowedAsTheAppInsertsRowsUntilTheAppDeletesIt(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowResizeColumns, AllowResizeRows").CheckAsync();
+        await sample.RecordCallsAsync();
+
+        await DragEdgeAsync(sample, sample.RowHeader(4), true, 20);
+        await PressButtonAsync(sample, "Insert at row 2");
+        await Expect(sample.Cell(5, 0)).ToHaveTextAsync("Item 5");
+        await Expect(sample.RowHeader(5)).ToHaveCSSAsync("height", "44px");
+        await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "24px");
+        await ReleaseSizeAsync(sample);
+        await Expect(sample.RowHeader(5)).ToHaveCSSAsync("height", "44px");
+        Assert.Contains("ResizeAsync", await sample.CallsAsync());
+
+        await DragEdgeAsync(sample, sample.RowHeader(0), true, 20);
+        await PressButtonAsync(sample, "Delete the first row");
+        await Expect(sample.Cell(4, 0)).ToHaveTextAsync("Item 5");
+        await sample.Page.Mouse.UpAsync();
+        await Expect(sample.RowHeader(0)).ToHaveCSSAsync("height", "24px");
+        await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "44px");
+        Assert.DoesNotContain("ResizeAsync", await sample.CallsAsync());
+    }
+
+    [Fact]
+    public async Task AnEdgeDraggedWhileACommitWaitsKeepsBoth()
+    {
+        var sample = await OpenHoldingCommitsAsync();
+        await sample.Page.GetByLabel("AllowResizeColumns, AllowResizeRows").CheckAsync();
+
+        await sample.Cell(0, 1).ClickAsync();
+        await sample.Keyboard.TypeAsync("7");
+        await DragEdgeAsync(sample, sample.ColumnHeader(1), false, 40);
+        await sample.WaitForHeldCommitsAsync(1);
+        await sample.Page.Mouse.UpAsync();
+        await Expect(sample.ColumnHeader(1)).ToHaveCSSAsync("width", "140px");
+
+        await sample.ReleaseCommitAsync(0);
+        await Expect(sample.Cell(0, 1)).ToHaveTextAsync("7");
+        await WaitForSizesAsync(sample);
+        await Expect(sample.ColumnHeader(1)).ToHaveCSSAsync("width", "140px");
+    }
+
+    [Fact]
+    public async Task ADraggedSizeGoesToDotNetWithTheSelectedLines()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(4, ["text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, callsOf, answer } = window.script;
+                const mouse = (type, moved) => document.body.dispatchEvent(new MouseEvent(type, { clientX: 100 + moved, clientY: 100 + moved, buttons: type === 'mouseup' ? 0 : 1, bubbles: true }));
+                const select = (kind, from, to) => {
+                    controller.selectHeader({ kind, index: from }, false);
+                    controller.selectHeader({ kind, index: to }, true);
+                };
+                const drag = (axis, index, moved) => {
+                    const before = callsOf('ResizeAsync').length;
+                    controller.onEdgeDown({ axis, index }, { clientX: 100, clientY: 100 });
+                    mouse('mousemove', moved);
+                    mouse('mouseup', moved);
+                    return callsOf('ResizeAsync')[before]?.join(' ') ?? null;
+                };
+                const calls = {};
+                controller.moveTo(1, 1);
+                calls.column = drag('col', 1, 30);
+                calls.again = drag('col', 1, 30);
+                calls.row = drag('row', 3, 10);
+                calls.still = drag('row', 3, 2);
+                select('column', 0, 1);
+                calls.columns = drag('col', 0, -20);
+                calls.besideColumns = drag('col', 2, 5);
+                calls.rowOfColumns = drag('row', 0, 6);
+                select('row', 3, 1);
+                calls.rows = drag('row', 2, -100);
+                calls.besideRows = drag('row', 0, 5);
+                controller.selectHeader({ kind: 'all', index: 0 }, false);
+                calls.allColumns = drag('col', 2, -500);
+                calls.allRows = drag('row', 0, 5);
+                const lefts = [controller.map.colLefts.join(' ')];
+                while (callsOf('ResizeAsync').length > lefts.length - 1) {
+                    answer('ResizeAsync');
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    lefts.push(controller.map.colLefts.join(' '));
+                }
+                return JSON.stringify({ calls, first: lefts[0], last: lefts.at(-1) });
+            }
+            """);
+
+        Assert.Equal(
+            """{"calls":{"column":"col 1 1 1 130 1","again":"col 1 1 1 160 1","row":"row 3 3 3 34 1","still":null,"columns":"col 0 1 0 80 1","besideColumns":"col 2 2 2 105 1","rowOfColumns":"row 0 0 0 30 1","rows":"row 1 3 2 16 1","besideRows":"row 0 0 0 35 1","allColumns":"col 0 2 2 24 1","allRows":"row 0 3 0 40 1"},"first":"0 80 240 264","last":"0 100 200 300"}""",
+            result);
+    }
+
+    [Fact]
+    public async Task ADraggedLineIsFollowedThroughTheMapsOfTheApp()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, map, callsOf, answer } = window.script;
+                const mouse = (type, moved) => document.body.dispatchEvent(new MouseEvent(type, { clientX: 100, clientY: 100 + moved, buttons: type === 'mouseup' ? 0 : 1, bubbles: true }));
+                const start = index => {
+                    controller.onEdgeDown({ axis: 'row', index }, { clientX: 100, clientY: 100 });
+                    mouse('mousemove', 20);
+                };
+                const heights = () => controller.map.rowTops.slice(1).map((x, i) => x - controller.map.rowTops[i]).join(' ');
+                const seen = {};
+                start(2);
+                controller.setMap(map(6), [{ axis: 'row', index: 0, count: 1 }], 1, 2);
+                seen.inserted = heights();
+                controller.setMap(map(6), [{ axis: 'col', index: 0, count: 1 }], 1, 3);
+                seen.column = heights();
+                mouse('mouseup', 20);
+                seen.call = callsOf('ResizeAsync').at(-1).join(' ');
+                controller.setMap(map(5), [{ axis: 'row', index: 0, count: -1 }], 1, 4);
+                seen.waiting = heights();
+                answer('ResizeAsync');
+                await new Promise(resolve => setTimeout(resolve, 0));
+                seen.answered = heights();
+                start(1);
+                controller.setMap(map(4), [{ axis: 'row', index: 1, count: -1 }], 1, 5);
+                seen.deleted = [heights(), controller.drag];
+                mouse('mouseup', 20);
+                start(1);
+                controller.setMap(map(4), [], 2, 6);
+                seen.replaced = [heights(), controller.drag];
+                mouse('mouseup', 20);
+                seen.calls = callsOf('ResizeAsync').length;
+                return JSON.stringify(seen);
+            }
+            """);
+
+        Assert.Equal(
+            """{"inserted":"24 24 24 44 24 24","column":"24 24 24 44 24 24","call":"row 3 3 3 44 3","waiting":"24 24 44 24 24","answered":"24 24 24 24 24","deleted":["24 24 24 24",null],"replaced":["24 24 24 24",null],"calls":1}""",
+            result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DoubleClickingAnEdgeFitsTheColumnToTextsOutOfView(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+
+        await DoubleClickEdgeAsync(sample, sample.ColumnHeader(2), false);
+
+        await Expect(sample.ColumnHeader(2)).Not.ToHaveCSSAsync("width", "100px");
+        await Expect(sample.ColumnHeader(1)).ToHaveCSSAsync("width", "100px");
+        var width = (await SamplePage.RectAsync(sample.ColumnHeader(2)))[2];
+        var shown = await ContentWidthAsync(sample, 2);
+        await sample.ScrollSheetAsync(0, 1_000_000);
+        await Expect(sample.Cell(999, 2)).ToHaveTextAsync("2,000");
+        var longest = await ContentWidthAsync(sample, 2);
+
+        Assert.InRange(width - longest, 0, 1);
+        Assert.True(shown < longest);
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", "100px");
+        await sample.Keyboard.PressAsync("Control+y");
+        await Expect(sample.ColumnHeader(2)).ToHaveCSSAsync("width", $"{width}px");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DoubleClickingAnEdgeInsideAWholeSelectionFitsEachOfIt(string mode)
+    {
+        var sample = await OpenAsync("large-sheets", mode);
+        await sample.ScrollSheetAsync(0, 1100);
+        await Expect(sample.RowHeader(49)).ToHaveCSSAsync("height", "40px");
+        await sample.RecordCallsAsync();
+
+        await sample.Page.Locator(".mussel-sheet-corner").ClickAsync();
+        await DoubleClickEdgeAsync(sample, sample.ColumnHeader(3), false);
+        await Expect(sample.ColumnHeader(3)).Not.ToHaveCSSAsync("width", "100px");
+        await DoubleClickEdgeAsync(sample, sample.RowHeader(48), true);
+        await Expect(sample.RowHeader(49)).ToHaveCSSAsync("height", "24px");
+
+        var widths = await sample.Page.EvaluateAsync<int[]>("() => [3, 12].map(x => document.querySelector(`.mussel-sheet-colhead-cell[data-c='${x}']`).offsetWidth)");
+        Assert.True(widths[0] < widths[1], String.Join(", ", widths));
+        Assert.Equal(["FitAsync", "FitAsync"], (await sample.CallsAsync()).Where(static x => x is "FitAsync" or "ResizeAsync"));
+
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.RowHeader(49)).ToHaveCSSAsync("height", "40px");
+        await sample.Keyboard.PressAsync("Control+z");
+        foreach (var column in new[] { 3, 12 })
+        {
+            await Expect(sample.ColumnHeader(column)).ToHaveCSSAsync("width", "100px");
+        }
+    }
+
+    [Fact]
+    public async Task TheBrowserMeasuresCellsAsItDrawsThem()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(3, ["text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, root } = window.script;
+                root.classList.add('mussel-sheet', 'mussel-sheet-990');
+                root.querySelector('style').textContent = '.mussel-sheet-990 .fs20 { font-size: 20px; } .mussel-sheet-990 .il2 { padding-left: calc(4px + 2em); } .wide { letter-spacing: 3px; }';
+                const looks = [
+                    { class: 'mussel-sheet-cell' },
+                    { class: 'mussel-sheet-cell mussel-sheet-b fs20' },
+                    { class: 'mussel-sheet-cell mussel-sheet-i il2' },
+                    { class: 'mussel-sheet-cell wide' },
+                    { class: 'mussel-sheet-cell', css: 'font-size:18px;font-weight:600;' },
+                    { class: 'mussel-sheet-cell mussel-sheet-br-thick mussel-sheet-bb-medium' },
+                    { class: 'mussel-sheet-cell mussel-sheet-ml' },
+                    { class: 'mussel-sheet-cell mussel-sheet-ml mussel-sheet-va-b fs20 mussel-sheet-br-thick' },
+                    { class: 'mussel-sheet-cell mussel-sheet-ha-c', check: 'mussel-sheet-cb' },
+                    { class: 'mussel-sheet-cell mussel-sheet-ha-c', check: 'mussel-sheet-ct' },
+                ];
+                const text = 'First line\nThe second line is longer';
+                const drawn = (look, set) => {
+                    const cell = document.createElement('div');
+                    cell.className = look.class;
+                    cell.style.cssText = `position:absolute;line-height:1.4;--mussel-sheet-row-h:0px;${look.css ?? ''}${set}`;
+                    if (look.check) {
+                        const box = document.createElement('span');
+                        box.className = look.check;
+                        box.style.marginTop = 0;
+                        box.textContent = text;
+                        cell.append(box);
+                    } else {
+                        cell.textContent = text;
+                    }
+                    root.querySelector('.mussel-sheet-content').append(cell);
+                    const box = cell.getBoundingClientRect();
+                    cell.remove();
+                    return box;
+                };
+                const ceil = value => Math.ceil(Math.round(value * 1000) / 1000);
+                const styles = looks;
+                const widths = controller.measure('col', { styles, blocks: looks.map((_, style) => ({ style, texts: ['a', text] })) });
+                const heights = controller.measure('row', { styles, blocks: looks.map((_, style) => ({ style, width: 90, texts: [text] })) });
+                return JSON.stringify({
+                    widths: widths.join() === looks.map(x => ceil(drawn(x, 'width:max-content').width)).join(),
+                    heights: heights.join() === looks.map(x => ceil(drawn(x, 'width:90px').height)).join(),
+                    different: new Set(widths).size > 5 && new Set(heights).size > 4,
+                    left: root.querySelectorAll('.mussel-sheet-measure').length,
+                });
+            }
+            """);
+
+        Assert.Equal("""{"widths":true,"heights":true,"different":true,"left":0}""", result);
+    }
+
+    [Fact]
+    public async Task ASheetThatIsNotShownMeasuresNothing()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(3, ["text"]);
+
+        var result = await sample.Page.EvaluateAsync<int[]>(
+            """
+            () => {
+                const { controller, root } = window.script;
+                root.style.display = 'none';
+                return controller.measure('col', { styles: [{ class: 'mussel-sheet-cell' }], blocks: [{ style: 0, texts: ['a'] }] });
+            }
+            """);
+
+        Assert.Equal([0], result);
+    }
+
+    private static async Task PressButtonAsync(SamplePage sample, string label) =>
+        await sample.Page.EvaluateAsync("label => [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label).click()", label).ConfigureAwait(true);
+
+    private static async Task<(int X, int Y)> EdgeAsync(ILocator header, bool rows)
+    {
+        var rect = await SamplePage.RectAsync(header).ConfigureAwait(true);
+        return rows ? (rect[0] + (rect[2] / 2), rect[1] + rect[3] - 2) : (rect[0] + rect[2] - 2, rect[1] + (rect[3] / 2));
+    }
+
+    private static async Task DoubleClickEdgeAsync(SamplePage sample, ILocator header, bool rows)
+    {
+        var (x, y) = await EdgeAsync(header, rows).ConfigureAwait(true);
+        await sample.Page.Mouse.DblClickAsync(x, y).ConfigureAwait(true);
+    }
+
+    private static Task<double> ContentWidthAsync(SamplePage sample, int column) =>
+        sample.Page.EvaluateAsync<double>(
+            """
+            column => Math.max(...[...document.querySelectorAll(`.mussel-sheet-row .mussel-sheet-cell[data-c='${column}']`)].map(x => {
+                const range = document.createRange();
+                range.selectNodeContents(x);
+                return range.getBoundingClientRect().width + 9;
+            }))
+            """,
+            column);
+
+    private static async Task DragEdgeAsync(SamplePage sample, ILocator header, bool rows, int moved)
+    {
+        var (x, y) = await EdgeAsync(header, rows).ConfigureAwait(true);
+        await sample.Page.Mouse.MoveAsync(x, y).ConfigureAwait(true);
+        await sample.Page.Mouse.DownAsync().ConfigureAwait(true);
+        await sample.Page.Mouse.MoveAsync(rows ? x : x + moved, rows ? y + moved : y, new() { Steps = 3 }).ConfigureAwait(true);
+    }
+
+    private static async Task ReleaseSizeAsync(SamplePage sample)
+    {
+        await sample.Page.Mouse.UpAsync().ConfigureAwait(true);
+        await WaitForSizesAsync(sample).ConfigureAwait(true);
+    }
+
+    private static async Task WaitForSizesAsync(SamplePage sample) =>
+        await sample.Page.WaitForFunctionAsync("() => document.querySelector('.mussel-sheet-layer > style').textContent === ''").ConfigureAwait(true);
+
+    private static Task<string> LayoutAsync(SamplePage sample) =>
+        sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const view = document.querySelector('.mussel-sheet-viewport').getBoundingClientRect();
+                const lines = [];
+                for (const e of document.querySelectorAll('.mussel-sheet-colhead-cell, .mussel-sheet-rowhead, .mussel-sheet-cell, .mussel-sheet-active, .mussel-sheet-fill')) {
+                    const b = e.getBoundingClientRect();
+                    if ((b.right > view.left) && (b.left < view.right) && (b.bottom > view.top) && (b.top < view.bottom)) {
+                        lines.push([e.className.split(' ')[0], e.closest('[data-r]')?.dataset.r, e.dataset.c, b.x, b.y, b.width, b.height].join(' '));
+                    }
+                }
+                return lines.sort().join('\n');
+            }
+            """);
+
     private static async Task ChooseAsync(SamplePage sample, string label, string item)
     {
         await sample.Page.Locator(".mud-input-control.mud-select").Filter(new() { HasText = label }).ClickAsync().ConfigureAwait(true);

@@ -352,8 +352,13 @@ internal static partial class CellInput
         return count;
     }
 
-    public static int CountBytes(string text)
+    public static int CountBytes(ReadOnlySpan<char> text)
     {
+        if (Ascii.IsValid(text))
+        {
+            return text.Length;
+        }
+
         var count = 0;
         foreach (var rune in text.EnumerateRunes())
         {

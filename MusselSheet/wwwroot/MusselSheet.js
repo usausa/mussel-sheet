@@ -21,6 +21,10 @@ const DEFAULT_OPTIONS = {
     allowDeleteRows: false,
     allowInsertColumns: false,
     allowDeleteColumns: false,
+    allowResizeColumns: false,
+    allowResizeRows: false,
+    minColumnWidth: 24,
+    minRowHeight: 16,
     allowFill: true,
     autoComplete: true,
     frozenRows: 0,
@@ -86,6 +90,9 @@ const COMMAND_KEYS = {
 const EXTEND_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 const AUTO_SCROLL_MS = 50;
+
+const EDGE_GRIP = 4;
+const SIZE_DRAG_START = 3;
 
 const CLIPBOARD_WRITE_EVENT = 'mussel-sheet-clipboard-write';
 
@@ -1480,6 +1487,78 @@ export function frozenIndex(totals, frozen, onScreen, inContent) {
     return Math.min(Math.max(indexAt(totals, inContent), frozen), totals.length - 2);
 }
 
+export function edgeIndex(totals, frozen, onScreen, inContent) {
+    const index = frozenIndex(totals, frozen, onScreen, inContent);
+    if (index < 0) {
+        return -1;
+    }
+
+    const fixed = index < frozen;
+    const at = fixed ? onScreen : inContent;
+    const border = fixed ? 0 : totals[frozen] + inContent - onScreen;
+    const start = Math.max(totals[index], border);
+    const end = totals[index + 1];
+    const grip = Math.min(EDGE_GRIP, (end - start) / 3);
+    let found = index;
+    if (Math.abs(end - at) > grip) {
+        if (at - start >= grip) {
+            return -1;
+        }
+        found = (fixed || totals[index] > border ? index : frozen) - 1;
+    }
+
+    while (found >= 0 && totals[found + 1] === totals[found]) {
+        found--;
+    }
+    return found;
+}
+
+export function resizedTotals(totals, sizes) {
+    if (sizes.length === 0) {
+        return totals;
+    }
+
+    const result = [...totals];
+    for (const { index, size } of sizes) {
+        const grown = size - (result[index + 1] - result[index]);
+        for (let i = index + 1; i < result.length; i++) {
+            result[i] += grown;
+        }
+    }
+    return result;
+}
+
+export function sizeCss(scope, map, sizes, frozen, first, last) {
+    const lefts = map.colLefts;
+    const tops = map.rowTops;
+    const width = (from, to) => `${lefts[to] - lefts[from]}px`;
+    const widths = (from, to) => Array.from({ length: to - from }, (_, i) => width(from + i, from + i + 1));
+    const rules = [];
+    if (sizes.some(x => x.axis === 'col')) {
+        const header = map.rowHeaderWidth;
+        rules.push(`.${scope} .mussel-sheet-content{width:${header + lefts[map.cols]}px!important}`);
+        rules.push(`.${scope} .mussel-sheet-row,.${scope} .mussel-sheet-colhead{grid-template-columns:${[...(header > 0 ? [`${header}px`] : []), ...widths(0, frozen), width(frozen, map.cols)].join(' ')}}`);
+        for (let c = 0; c < frozen; c++) {
+            rules.push(`.${scope} .mussel-sheet-row>.mussel-sheet-cell[data-c="${c}"],.${scope} .mussel-sheet-colhead-cell[data-c="${c}"]{left:${header + lefts[c]}px}`);
+        }
+        if (first <= last) {
+            rules.push(`.${scope} .mussel-sheet-rest{padding-left:${width(frozen, first)};grid-template-columns:${widths(first, last + 1).join(' ')}}`);
+        }
+    }
+
+    for (const { index } of sizes.filter(x => x.axis === 'row')) {
+        const height = tops[index + 1] - tops[index];
+        rules.push(`.${scope} .mussel-sheet-row[data-r="${index}"]{height:${height}px!important;line-height:${height - 1}px!important;--mussel-sheet-row-h:${height}px!important}`);
+    }
+
+    map.merges.forEach(({ top, left, bottom, right }, i) => {
+        if (sizes.some(x => x.axis === 'col' ? left <= x.index && x.index <= right : top <= x.index && x.index <= bottom)) {
+            rules.push(`.${scope} .m${i}{--mussel-sheet-merge-w:${width(left, right + 1)};--mussel-sheet-merge-h:${tops[bottom + 1] - tops[top]}px}`);
+        }
+    });
+    return rules.join('');
+}
+
 // moveBefore keeps focus on the moved element where supported; otherwise it is re-focused after the move
 function moveInto(container, element) {
     if (element.parentElement === container) {
@@ -1519,12 +1598,13 @@ export class SheetMap {
         this.patterns = map.patterns;
         this.rowPatterns = map.rowPatterns;
         this.useLanguage(language);
-        this.colLefts = runningTotals(map.columnWidths);
+        this.drawnLefts = runningTotals(map.columnWidths);
         const heights = new Array(this.rows).fill(map.defaultRowHeight);
         for (let i = 0; i + 1 < map.customRowHeights.length; i += 2) {
             heights[map.customRowHeights[i]] = map.customRowHeights[i + 1];
         }
-        this.rowTops = runningTotals(heights);
+        this.drawnTops = runningTotals(heights);
+        this.resize([]);
 
         this.merges = [];
         this.mergeIndex = new Map();
@@ -1547,6 +1627,11 @@ export class SheetMap {
         this.messages = language.messages;
         this.calendar = language.calendar;
         this.reading = language.reading;
+    }
+
+    resize(sizes) {
+        this.colLefts = resizedTotals(this.drawnLefts, sizes.filter(x => x.axis === 'col'));
+        this.rowTops = resizedTotals(this.drawnTops, sizes.filter(x => x.axis === 'row'));
     }
 
     get isEmpty() {
@@ -1758,6 +1843,7 @@ class SheetController {
         this.anchor = { r: 0, c: 0 };
         this.extent = { r: 0, c: 0 };
         this.drag = null;
+        this.sizes = [];
         this.tabStartCol = -1;
         this.queue = [];
         this.lostWhileWaiting = false;
@@ -1854,7 +1940,8 @@ class SheetController {
             this.menu.popover = 'manual';
         }
         this.sink = this.createSink();
-        this.layer.append(this.probe, this.frame, this.drop, this.handle, this.sink, this.tip, this.note, this.popup, this.menu);
+        this.sizeStyle = document.createElement('style');
+        this.layer.append(this.sizeStyle, this.probe, this.frame, this.drop, this.handle, this.sink, this.tip, this.note, this.popup, this.menu);
         this.inputLayers.t.append(this.capTop);
         this.decorLayers.l.append(this.capLeft);
         this.pane = 'main';
@@ -1873,6 +1960,8 @@ class SheetController {
         this.listen(window, CLIPBOARD_WRITE_EVENT, e => this.onPageCopy(e), true);
         this.listen(this.sink, 'paste', e => this.onPaste(e));
         this.listen(this.viewport, 'mousedown', e => this.onMouseDown(e));
+        this.listen(this.viewport, 'mousemove', e => this.onMouseMove(e));
+        this.listen(this.viewport, 'mouseleave', () => this.onMouseLeave());
         this.listen(this.viewport, 'dblclick', e => this.onDoubleClick(e));
         this.listen(this.viewport, 'scroll', () => this.onScroll(), { passive: true });
         this.listen(this.popup, 'mousedown', e => this.onPopupMouseDown(e));
@@ -1895,6 +1984,8 @@ class SheetController {
         // ResizeObserver also fires when observation starts, which reports the initial viewport height
         this.observer = new ResizeObserver(() => this.checkViewport(true));
         this.observer.observe(this.viewport);
+        this.redrawn = new MutationObserver(() => this.applySizes());
+        this.redrawn.observe(root.querySelector('style'), { childList: true, characterData: true, subtree: true });
 
         this.setState(READY);
         const first = firstInputCell(this.map);
@@ -1922,6 +2013,7 @@ class SheetController {
                 this.endDrag();
             }
         }
+        this.moveSizes(shifts, replaced);
         if (this.map.isEmpty) {
             this.lostWhileWaiting ||= this.state === COMMITTING;
             this.goneWhileWaiting ||= this.state === COMMITTING;
@@ -1956,6 +2048,30 @@ class SheetController {
 
         this.place();
         this.updateSink();
+    }
+
+    measure(axis, { styles, blocks }) {
+        const box = createElement('div', 'mussel-sheet-measure');
+        for (const { style, width, texts } of blocks) {
+            const { class: name, css, check } = styles[style];
+            const cell = createElement('div', name);
+            cell.style.cssText = css ?? '';
+            if (width) {
+                cell.style.width = `${width}px`;
+            }
+            for (const text of texts) {
+                const line = document.createElement('div');
+                const holder = check ? line.appendChild(createElement('span', check)) : line;
+                holder.textContent = text;
+                cell.append(line);
+            }
+            box.append(cell);
+        }
+        this.layer.append(box);
+        const side = axis === 'col' ? 'width' : 'height';
+        const sizes = [...box.children].map(cell => Math.ceil(parseFloat(getComputedStyle(cell)[side])) || 0);
+        box.remove();
+        return sizes;
     }
 
     setOptions(options) {
@@ -2079,12 +2195,14 @@ class SheetController {
         this.detachCustom();
         this.endDrag();
         this.observer.disconnect();
+        this.redrawn.disconnect();
         hideFloating(this.popup);
         hideFloating(this.menu);
         this.menu.remove();
         for (const piece of [...Object.values(this.selections), ...Object.values(this.fillRanges), ...Object.values(this.copyRanges)]) {
             piece.remove();
         }
+        this.sizeStyle.remove();
         this.probe.remove();
         this.frame.remove();
         this.handle.remove();
@@ -2126,9 +2244,11 @@ class SheetController {
             return;
         }
 
-        if (this.drag?.mode === 'fill' && e.key === 'Escape') {
+        if (this.drag?.mode === 'size' || (this.drag?.mode === 'fill' && e.key === 'Escape')) {
             e.preventDefault();
-            this.endDrag();
+            if (e.key === 'Escape') {
+                this.endDrag();
+            }
             return;
         }
 
@@ -3718,6 +3838,7 @@ class SheetController {
 
     // Positions come from the sheet map, not the DOM, so rows that are not rendered still work
     place() {
+        this.applySizes();
         if (this.map.isEmpty) {
             this.frame.hidden = true;
             this.drop.hidden = true;
@@ -5300,6 +5421,12 @@ class SheetController {
             return;
         }
 
+        const edge = this.edgeAt(e);
+        if (edge) {
+            this.onEdgeDown(edge, e);
+            return;
+        }
+
         const head = this.headerAt(e.target);
         if (head) {
             this.onHeaderDown(head, e.shiftKey);
@@ -5385,6 +5512,60 @@ class SheetController {
         }
     }
 
+    edgeAt(e) {
+        const axis = { column: 'col', row: 'row' }[this.headerAt(e.target)?.kind];
+        if (!axis || !(axis === 'col' ? this.opts.allowResizeColumns : this.opts.allowResizeRows) || this.state === CUSTOM || !this.drawnIsCurrent()) {
+            return null;
+        }
+
+        const at = this.pointAt(e.clientX, e.clientY);
+        const index = axis === 'col' ? edgeIndex(this.map.colLefts, this.frozenCols, ...at.x) : edgeIndex(this.map.rowTops, this.frozenRows, ...at.y);
+        return index < 0 ? null : { axis, index };
+    }
+
+    onMouseMove(e) {
+        if (!this.drag) {
+            this.markEdge(this.edgeAt(e));
+        }
+    }
+
+    onMouseLeave() {
+        if (!this.drag) {
+            this.markEdge(null);
+        }
+    }
+
+    markEdge(edge) {
+        if (edge) {
+            this.root.dataset.resize = edge.axis;
+        } else {
+            delete this.root.dataset.resize;
+        }
+    }
+
+    onEdgeDown(edge, e) {
+        const editing = this.isEditing();
+        if (!editing && this.state !== READY) {
+            return;
+        }
+
+        const { axis, index } = edge;
+        const totals = axis === 'col' ? this.map.colLefts : this.map.rowTops;
+        const start = totals[index + 1] - totals[index];
+        this.startDrag('size');
+        this.drag.from = axis === 'col' ? e.clientX : e.clientY;
+        this.drag.line = { axis, index, start, size: start };
+        this.sizes.push(this.drag.line);
+        this.markEdge(edge);
+        this.root.dataset.resizing = '';
+        if (editing) {
+            this.commit(null);
+            if (this.isEditing()) {
+                this.endDrag();
+            }
+        }
+    }
+
     startDrag(mode) {
         this.endDrag();
         const move = e => this.onDragMove(e);
@@ -5417,6 +5598,11 @@ class SheetController {
             return;
         }
 
+        if (mode === 'size') {
+            this.dragSize();
+            return;
+        }
+
         const at = this.cellAt(x, y);
         if (mode === 'fill') {
             const target = fillTarget(this.drag.source, at);
@@ -5437,8 +5623,82 @@ class SheetController {
         }
     }
 
+    dragSize() {
+        const { line, from, x, y } = this.drag;
+        const moved = (line.axis === 'col' ? x : y) - from;
+        if (line.size === line.start && Math.abs(moved) < SIZE_DRAG_START) {
+            return;
+        }
+
+        const minimum = Math.min(line.axis === 'col' ? this.opts.minColumnWidth : this.opts.minRowHeight, line.start);
+        const size = Math.max(minimum, Math.round(line.start + moved));
+        if (size !== line.size) {
+            line.size = size;
+            this.place();
+            this.checkViewport(false);
+        }
+    }
+
+    endSize(line, e) {
+        delete this.root.dataset.resizing;
+        this.markEdge(e && this.viewport.contains(e.target) ? this.edgeAt(e) : null);
+        if (!e || line.size === line.start) {
+            this.dropSize(line);
+            return;
+        }
+
+        const [first, last] = this.linesWith(line);
+        this.sendChange('ResizeAsync', line.axis, first, last, line.index, line.size, this.version).then(() => this.dropSize(line));
+    }
+
+    linesWith({ axis, index }) {
+        const { top, left, bottom, right } = this.selectionRange();
+        const whole = axis === 'col' ? top === 0 && bottom === this.map.rows - 1 : left === 0 && right === this.map.cols - 1;
+        const [first, last] = axis === 'col' ? [left, right] : [top, bottom];
+        return whole && index >= first && index <= last ? [first, last] : [index, index];
+    }
+
+    dropSize(line) {
+        if (this.disposed || !this.sizes.includes(line)) {
+            return;
+        }
+
+        this.sizes = this.sizes.filter(x => x !== line);
+        this.place();
+        this.checkViewport(line.size !== line.start);
+    }
+
+    moveSizes(shifts, replaced) {
+        const kept = [];
+        for (const line of this.sizes) {
+            const { r, c, lost } = shifts.filter(x => x.axis === line.axis).reduce(shiftCell, { r: line.index, c: line.index });
+            line.index = line.axis === 'col' ? c : r;
+            if (!lost && !replaced) {
+                kept.push(line);
+            }
+        }
+
+        this.sizes = kept;
+        if (this.drag?.mode === 'size' && !kept.includes(this.drag.line)) {
+            this.endDrag();
+        }
+    }
+
+    applySizes() {
+        this.map.resize(this.sizes);
+        let css = '';
+        if (this.sizes.length > 0) {
+            const scope = [...this.root.classList].find(x => /^mussel-sheet-[0-9]+$/.test(x));
+            const drawn = this.content.querySelectorAll('.mussel-sheet-colhead > .mussel-sheet-rest > .mussel-sheet-colhead-cell');
+            css = sizeCss(scope, this.map, this.sizes, this.frozenCols, Number(drawn[0]?.dataset.c ?? 0), Number(drawn[drawn.length - 1]?.dataset.c ?? -1));
+        }
+        if (this.sizeStyle.textContent !== css) {
+            this.sizeStyle.textContent = css;
+        }
+    }
+
     autoScroll() {
-        if (!this.drag || this.drag.x === null || this.opts.autosize) {
+        if (!this.drag || this.drag.x === null || this.drag.mode === 'size' || this.opts.autosize) {
             return;
         }
 
@@ -5467,7 +5727,7 @@ class SheetController {
             this.dragTo();
         }
 
-        const { mode, source, target } = this.drag;
+        const { mode, source, target, line } = this.drag;
         clearInterval(this.drag.timer);
         window.removeEventListener('mousemove', this.drag.move);
         window.removeEventListener('mouseup', this.drag.up);
@@ -5478,16 +5738,25 @@ class SheetController {
             if (e && target && this.state === READY) {
                 this.runFill(source, target, e.ctrlKey || e.altKey);
             }
+        } else if (mode === 'size') {
+            this.endSize(line, e);
         }
     }
 
-    cellAt(clientX, clientY) {
+    pointAt(clientX, clientY) {
         const box = this.content.getBoundingClientRect();
         const top = this.top ? this.top.getBoundingClientRect().top : box.top;
         const left = this.inputLayers.l.getBoundingClientRect().left;
+        const x = clientX - this.map.rowHeaderWidth;
+        const y = clientY - this.map.headerHeight;
+        return { x: [x - left, x - box.left], y: [y - top, y - box.top] };
+    }
+
+    cellAt(clientX, clientY) {
+        const at = this.pointAt(clientX, clientY);
         return {
-            r: frozenIndex(this.map.rowTops, this.frozenRows, clientY - top - this.map.headerHeight, clientY - box.top - this.map.headerHeight),
-            c: frozenIndex(this.map.colLefts, this.frozenCols, clientX - left - this.map.rowHeaderWidth, clientX - box.left - this.map.rowHeaderWidth),
+            r: frozenIndex(this.map.rowTops, this.frozenRows, ...at.y),
+            c: frozenIndex(this.map.colLefts, this.frozenCols, ...at.x),
         };
     }
 
@@ -5511,6 +5780,12 @@ class SheetController {
                 this.clearCopy();
                 this.runAndSelect(() => this.dotnet.invokeMethodAsync('AutoFillDownAsync', source.top, source.left, source.bottom, source.right, this.version), active);
             }
+            return;
+        }
+
+        const edge = this.state === READY ? this.edgeAt(e) : null;
+        if (edge) {
+            this.sendChange('FitAsync', edge.axis, ...this.linesWith(edge), this.version);
             return;
         }
 
@@ -5541,11 +5816,23 @@ class SheetController {
     }
 
     checkViewport(force) {
-        const v = this.viewport;
+        const v = this.shownArea();
         const c = this.covered;
-        if (force || v.scrollTop < c.top || v.scrollTop + v.clientHeight > c.bottom || v.scrollLeft < c.left || v.scrollLeft + v.clientWidth > c.right) {
+        if (force || v.top < c.top || v.bottom > c.bottom || v.left < c.left || v.right > c.right) {
             this.notifyViewport();
         }
+    }
+
+    shownArea() {
+        const v = this.viewport;
+        const down = this.map.rowTops[this.map.rows] - this.map.drawnTops[this.map.rows];
+        const across = this.map.colLefts[this.map.cols] - this.map.drawnLefts[this.map.cols];
+        return {
+            top: v.scrollTop - Math.max(down, 0),
+            bottom: v.scrollTop + v.clientHeight - Math.min(down, 0),
+            left: v.scrollLeft - Math.max(across, 0),
+            right: v.scrollLeft + v.clientWidth - Math.min(across, 0),
+        };
     }
 
     // Only one call in flight; if the position changed meanwhile, the latest one is sent after it finishes
@@ -5563,9 +5850,9 @@ class SheetController {
         try {
             do {
                 this.viewPending = false;
-                const v = this.viewport;
+                const { top, bottom, left, right } = this.shownArea();
                 try {
-                    await this.answered(this.dotnet.invokeMethodAsync('OnViewportChanged', Math.round(v.scrollTop), Math.round(v.clientHeight), Math.round(v.scrollLeft), Math.round(v.clientWidth)));
+                    await this.answered(this.dotnet.invokeMethodAsync('OnViewportChanged', Math.round(top), Math.round(bottom - top), Math.round(left), Math.round(right - left)));
                 } catch {
                 }
             } while (this.viewPending && !this.disposed);
@@ -5654,7 +5941,7 @@ class SheetController {
             this.clearCopy();
         }
         this.changing++;
-        this.answered(this.dotnet.invokeMethodAsync(method, ...args)).catch(() => { }).finally(() => {
+        return this.answered(this.dotnet.invokeMethodAsync(method, ...args)).catch(() => { }).finally(() => {
             this.changing--;
         });
     }

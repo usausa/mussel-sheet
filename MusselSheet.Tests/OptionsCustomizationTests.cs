@@ -18,6 +18,8 @@ public sealed class OptionsCustomizationTests : BunitContext
             o.Defaults.ShowGridLines = false;
             o.Defaults.UndoLimit = 10;
             o.Defaults.AutoCompleteEnabled = false;
+            o.Defaults.AllowResizeColumns = true;
+            o.Defaults.AllowResizeRows = true;
         });
 
         var plain = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)));
@@ -25,10 +27,14 @@ public sealed class OptionsCustomizationTests : BunitContext
         Assert.False(plain.Instance.ShowGridLines);
         Assert.Equal(10, plain.Instance.UndoLimit);
         Assert.False(plain.Instance.AutoCompleteEnabled);
+        Assert.True(plain.Instance.AllowResizeColumns);
+        Assert.True(plain.Instance.AllowResizeRows);
         Assert.Equal(SheetValidationMode.Stay, plain.Instance.ValidationMode);
 
-        var own = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)).Add(x => x.MoveAfterReturnDirection, SheetMoveDirection.Down));
+        var own = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)).Add(x => x.MoveAfterReturnDirection, SheetMoveDirection.Down).Add(x => x.AllowResizeRows, false));
         Assert.Equal(SheetMoveDirection.Down, own.Instance.MoveAfterReturnDirection);
+        Assert.True(own.Instance.AllowResizeColumns);
+        Assert.False(own.Instance.AllowResizeRows);
         Assert.False(own.Instance.ShowGridLines);
     }
 

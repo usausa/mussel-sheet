@@ -33,16 +33,7 @@ public sealed partial class MusselSheetView
         }
 
         var settings = Sheet.GetSettings(row, column);
-        var value = Sheet.GetValue(row, column);
-        var text = CellText.Display(value, settings, Sheet.Culture, Reading);
-
-        var format = (settings.Formatter is not null) || (settings.StyleProvider is not null) ? new CellFormatContext(Sheet, new CellAddress(row, column), value, text) : null;
-        var patch = format is null ? null : settings.StyleProvider?.Invoke(format);
-        if ((format is not null) && (settings.Formatter?.Invoke(format) is { } formatted))
-        {
-            text = formatted;
-        }
-
+        var (value, text, patch) = ReadCell(row, column, settings);
         var borders = settings.Style.Borders;
         var edges = merged is { } m ? new CellEdges(Sheet.GetEdges(m.Top, m.Right).Right, Sheet.GetEdges(m.Bottom, m.Left).Bottom) : Sheet.GetEdges(row, column);
         var css = styles.GetCellClass(settings, edges, column == 0 ? borders.Left : null, row == 0 ? borders.Top : null);
@@ -67,21 +58,6 @@ public sealed partial class MusselSheetView
             css += " mussel-sheet-changed";
         }
 
-        // A CSS box holding a hidden ☑ / ☐ for screen readers; only a click on it toggles
-        string? check = null;
-        if (settings.Kind == CellKind.Checkbox)
-        {
-            var on = CellText.IsChecked(value);
-            if (CellText.HasCheckText(settings))
-            {
-                check = on ? "mussel-sheet-ct mussel-sheet-on" : "mussel-sheet-ct";
-            }
-            else
-            {
-                check = on ? "mussel-sheet-cb mussel-sheet-on" : "mussel-sheet-cb";
-            }
-        }
-
         // Edit text only when it differs from the display text, and always for a custom display
         var custom = (settings.Kind == CellKind.Custom) && (CustomDisplay is not null);
         var editText = Sheet.GetEditText(row, column);
@@ -95,11 +71,25 @@ public sealed partial class MusselSheetView
             settings.ImeMode == ImeMode.Off ? "half" : null,
             edit,
             error,
-            check,
+            SheetStyles.GetCheckClass(settings, value),
             custom,
             (merged is { } span) && (span.Bottom > span.Top) ? span.Bottom - span.Top + 1 : null,
             (merged is { } wide) && (wide.Right > wide.Left) ? wide.Right - wide.Left + 1 : null,
             Style: patch is null ? null : SheetStyles.GetValueStyle(settings, patch));
+    }
+
+    private (object? Value, string Text, CellStyle? Patch) ReadCell(int row, int column, ResolvedCellSettings settings)
+    {
+        var value = Sheet.GetValue(row, column);
+        var text = CellText.Display(value, settings, Sheet.Culture, Reading);
+        if ((settings.Formatter is null) && (settings.StyleProvider is null))
+        {
+            return (value, text, null);
+        }
+
+        var format = new CellFormatContext(Sheet, new CellAddress(row, column), value, text);
+        var patch = settings.StyleProvider?.Invoke(format);
+        return (value, settings.Formatter?.Invoke(format) ?? text, patch);
     }
 
     // A row holding the top-left cell of a merge that spans rows must not skip painting (content-visibility)

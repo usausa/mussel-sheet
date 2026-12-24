@@ -256,6 +256,18 @@
     user-select: none;
 }
 
+/* ---- Dragging the edges of the headers ---- */
+
+.mussel-sheet[data-resize="col"] .mussel-sheet-colhead-cell,
+.mussel-sheet[data-resize="col"][data-resizing] * {
+    cursor: col-resize;
+}
+
+.mussel-sheet[data-resize="row"] .mussel-sheet-rowhead,
+.mussel-sheet[data-resize="row"][data-resizing] * {
+    cursor: row-resize;
+}
+
 /* ---- Alignment and decorations ---- */
 
 .mussel-sheet-ha-c {
@@ -379,6 +391,27 @@
 .mussel-sheet-ro .mussel-sheet-ct {
     opacity: 0.55;
     cursor: default;
+}
+
+/* ---- Fitting columns and rows ---- */
+
+.mussel-sheet-measure {
+    --mussel-sheet-row-h: 0px;
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    line-height: 1.4;
+    visibility: hidden;
+}
+
+.mussel-sheet-measure > * {
+    width: max-content;
+}
+
+.mussel-sheet-measure .mussel-sheet-cb,
+.mussel-sheet-measure .mussel-sheet-ct {
+    margin-top: 0;
 }
 
 /* ---- Borders ---- */

@@ -46,6 +46,14 @@ public sealed class ScriptShiftTests : BunitContext
     }
 
     [Fact]
+    public void LinesFollowOnlyTheMovesOfTheirAxis()
+    {
+        Assert.Equal((3, 5, 4), FollowLines("col", (2, 4, 3), new ScriptShift("row", 0, -9), new ScriptShift("col", 1, 1)));
+        Assert.Equal((2, 3, 3), FollowLines("row", (2, 4, 4), new ScriptShift("row", 4, -1)));
+        Assert.Null(FollowLines("row", (2, 4, 3), new ScriptShift("row", 1, -4)));
+    }
+
+    [Fact]
     public void MovesAreFollowedInTheOrderTheAppMadeThem()
     {
         Assert.Equal(new CellAddress(1, 0), FollowCell(new CellAddress(3, 0), new ScriptShift("row", 0, -2), new ScriptShift("row", 2, 1)));
@@ -402,6 +410,12 @@ public sealed class ScriptShiftTests : BunitContext
     {
         var (top, left, bottom, right, row, column) = (range.Top, range.Left, range.Bottom, range.Right, active.Row, active.Column);
         return ScriptShift.Follow(shifts, ref top, ref left, ref bottom, ref right, ref row, ref column) ? (new CellRange(top, left, bottom, right), new CellAddress(row, column)) : null;
+    }
+
+    private static (int First, int Last, int Index)? FollowLines(string axis, (int First, int Last, int Index) lines, params ScriptShift[] shifts)
+    {
+        var (first, last, index) = lines;
+        return ScriptShift.Follow(shifts, axis, ref first, ref last, ref index) ? (first, last, index) : null;
     }
 
     private static void OnFirst(CellCommittedEventArgs e, Action change)

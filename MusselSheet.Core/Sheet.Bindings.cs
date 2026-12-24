@@ -85,6 +85,8 @@ public sealed partial class Sheet
 
     internal bool Contains(SheetColumn column) => (column.Index < columnList.Count) && ReferenceEquals(columnList[column.Index], column);
 
+    internal bool Contains(ISizedLine line) => line is SheetRow row ? Contains(row) : (line is SheetColumn column) && Contains(column);
+
     internal void InsertRowsLike(int index, int count, SheetRow source)
     {
         var after = source.Index >= index ? source.Index + count : source.Index;

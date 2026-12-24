@@ -118,6 +118,10 @@ internal sealed record ColumnsEdited(bool Inserted, SheetColumn? Left, IReadOnly
     public IReadOnlyDictionary<SheetRow, CellData?[]>? Cells { get; set; }
 }
 
+internal sealed record SizesEdited(IReadOnlyList<SizeChange> Changes) : EditEntry;
+
+internal readonly record struct SizeChange(ISizedLine Line, int? Before, int? After);
+
 // Row and column are held as objects, so the change still finds its cell after rows or columns shift
 internal sealed record CellChange(SheetRow Row, SheetColumn Column, CellSnapshot Before, CellSnapshot After);
 

@@ -25,6 +25,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `LastRowEnterMode` | `SheetLastRowEnterMode` | `Stop` | `AddRow` adds a row below when Enter is pressed on the last input cell. A held Enter adds none, and `Right` needs `RowEndMode.NextRow` |
 | `MoveGroupEndMode` | `SheetMoveGroupEndMode?` | `null` | Overrides `Sheet.MoveGroupEndMode` |
 | `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu. `AllowInsertRows` also offers pasting into new rows |
+| `AllowResizeColumns`, `AllowResizeRows` | `bool` | `false` | Drags the edges of the headers to resize columns and rows, and a double-click on an edge fits the contents |
 | `FillHandleEnabled` | `bool` | `true` | Fill handle of the selection |
 | `AutoCompleteEnabled` | `bool` | `true` | Completes the typed text of `AutoComplete` cells with the first candidate that starts with it |
 | `CommitMode` | `SheetCommitMode` | `Optimistic` | `Optimistic` moves without waiting for C#; `Wait` moves after C# accepted the value |

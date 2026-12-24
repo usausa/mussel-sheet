@@ -50,6 +50,9 @@ import {
     selectionPieces,
     fillTarget,
     frozenIndex,
+    edgeIndex,
+    resizedTotals,
+    sizeCss,
     SheetMap,
     lineStartOf,
     deleteSize,
@@ -565,6 +568,38 @@ test('positions over frozen rows and columns map to numbers where they stick', (
     assert.equal(frozenIndex(totals, 0, 10, 50), 2);
 });
 
+test('an edge on the headers is taken within 4 pixels, and within a third of a narrow row or column', () => {
+    const at = x => edgeIndex([0, 100, 200, 206, 300], 0, x, x);
+    assert.deepEqual([50, 95, 96, 100, 103, 104].map(at), [-1, -1, 0, 0, 0, -1]);
+    assert.deepEqual([199, 201, 202, 203, 204, 206].map(at), [1, 1, -1, -1, 2, 2]);
+    assert.deepEqual([0, 296, 300, 305].map(at), [-1, 3, 3, -1]);
+    assert.equal(edgeIndex([0], 0, 5, 5), -1);
+});
+
+test('an edge shared with hidden rows or columns belongs to the one that shows', () => {
+    const at = x => edgeIndex([0, 100, 100, 100, 200, 200], 0, x, x);
+    assert.deepEqual([97, 101, 198, 200].map(at), [0, 0, 3, 3]);
+    assert.equal(edgeIndex([0, 0, 100], 0, 1, 1), -1);
+});
+
+test('where scrolled rows or columns go under the frozen ones, the edge is of the last frozen one', () => {
+    const totals = [0, 100, 200, 300, 400, 500];
+    const at = (x, scroll) => edgeIndex(totals, 2, x, x + scroll);
+    assert.deepEqual([98, 101, 198, 202, 204, 248, 253].map(x => at(x, 150)), [0, 0, 1, 1, -1, 3, 3]);
+    assert.deepEqual([199, 201, 298].map(x => at(x, 100)), [1, 1, 3]);
+    assert.deepEqual([200, 201, 202, 203].map(x => at(x, 97)), [1, -1, 2, 2]);
+    assert.deepEqual([1, 48].map(x => edgeIndex(totals, 0, x, x + 150)), [-1, 1]);
+});
+
+test('a size being dragged moves the rows or columns after it', () => {
+    const totals = [0, 100, 200, 300];
+    assert.equal(resizedTotals(totals, []), totals);
+    assert.deepEqual(resizedTotals(totals, [{ index: 1, size: 130 }]), [0, 100, 230, 330]);
+    assert.deepEqual(resizedTotals(totals, [{ index: 0, size: 40 }, { index: 2, size: 150 }]), [0, 40, 140, 290]);
+    assert.deepEqual(resizedTotals(totals, [{ index: 1, size: 130 }, { index: 1, size: 50 }]), [0, 100, 150, 250]);
+    assert.deepEqual(totals, [0, 100, 200, 300]);
+});
+
 function mergedSheet() {
     return new SheetMap({
         rows: 7,
@@ -593,6 +628,37 @@ test('a merged range is found from any of its cells, only its top-left cell take
     assert.deepEqual(map.anchorOf(1, 3), { r: 1, c: 1 });
     assert.deepEqual(map.cellRect(4, 2), { x: 140, y: 96, w: 300, h: 72 });
     assert.deepEqual(map.cellBox(4, 2), { x: 240, y: 120, w: 100, h: 24 });
+});
+
+function rulesOf(map, sizes, ...drawn) {
+    map.resize(sizes);
+    return sizeCss('s', map, sizes, ...drawn).split(/(?<=\})/);
+}
+
+test('the style for a column being dragged lays out the widths, the frozen columns, the drawn columns and the merges over it', () => {
+    const map = mergedSheet();
+    const sizes = [{ axis: 'col', index: 1, size: 130 }];
+    assert.deepEqual(rulesOf(map, sizes, 2, 2, 3), [
+        '.s .mussel-sheet-content{width:470px!important}',
+        '.s .mussel-sheet-row,.s .mussel-sheet-colhead{grid-template-columns:40px 100px 130px 200px}',
+        '.s .mussel-sheet-row>.mussel-sheet-cell[data-c="0"],.s .mussel-sheet-colhead-cell[data-c="0"]{left:40px}',
+        '.s .mussel-sheet-row>.mussel-sheet-cell[data-c="1"],.s .mussel-sheet-colhead-cell[data-c="1"]{left:140px}',
+        '.s .mussel-sheet-rest{padding-left:0px;grid-template-columns:100px 100px}',
+        '.s .m0{--mussel-sheet-merge-w:430px;--mussel-sheet-merge-h:24px}',
+        '.s .m1{--mussel-sheet-merge-w:330px;--mussel-sheet-merge-h:24px}',
+        '.s .m2{--mussel-sheet-merge-w:330px;--mussel-sheet-merge-h:24px}',
+        '.s .m4{--mussel-sheet-merge-w:330px;--mussel-sheet-merge-h:72px}',
+    ]);
+    assert.equal(rulesOf(map, sizes, 0, 1, 2)[2], '.s .mussel-sheet-rest{padding-left:100px;grid-template-columns:130px 100px}');
+    assert.equal(rulesOf(map, sizes, 0, 0, -1)[2], '.s .m0{--mussel-sheet-merge-w:430px;--mussel-sheet-merge-h:24px}');
+});
+
+test('the style for a row being dragged lays out its height and the merges over it', () => {
+    assert.deepEqual(rulesOf(mergedSheet(), [{ axis: 'row', index: 4, size: 50 }], 0, 0, 3), [
+        '.s .mussel-sheet-row[data-r="4"]{height:50px!important;line-height:49px!important;--mussel-sheet-row-h:50px!important}',
+        '.s .m3{--mussel-sheet-merge-w:100px;--mussel-sheet-merge-h:98px}',
+        '.s .m4{--mussel-sheet-merge-w:300px;--mussel-sheet-merge-h:98px}',
+    ]);
 });
 
 test('a selection grows to cover merged ranges it partly overlaps', () => {

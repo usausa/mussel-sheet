@@ -173,6 +173,27 @@ public sealed partial class Sheet
 
     internal void NotifyLayout() => Raise(new SheetChangedEventArgs(SheetChangeKind.Layout));
 
+    internal bool Resize(IEnumerable<SizeChange> changes, bool redo)
+    {
+        var resized = false;
+        foreach (var (line, before, after) in changes)
+        {
+            var size = redo ? after : before;
+            if (Contains(line) && (line.Size != size))
+            {
+                line.Size = size;
+                resized = true;
+            }
+        }
+
+        if (resized)
+        {
+            NotifyLayout();
+        }
+
+        return resized;
+    }
+
     // Not a change of the sheet: a view calls this before it first shows the sheet
     internal void UseRegisteredOptions(MusselSheetOptions? registered) => registeredOptions ??= registered;
 

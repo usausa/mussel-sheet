@@ -178,6 +178,12 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     public bool AllowDeleteColumns { get; set; }
 
     [Parameter]
+    public bool AllowResizeColumns { get; set; }
+
+    [Parameter]
+    public bool AllowResizeRows { get; set; }
+
+    [Parameter]
     public bool FillHandleEnabled { get; set; } = true;
 
     [Parameter]
@@ -576,6 +582,8 @@ public sealed partial class MusselSheetView : IAsyncDisposable
         AllowDeleteRows = defaults.AllowDeleteRows ?? AllowDeleteRows;
         AllowInsertColumns = defaults.AllowInsertColumns ?? AllowInsertColumns;
         AllowDeleteColumns = defaults.AllowDeleteColumns ?? AllowDeleteColumns;
+        AllowResizeColumns = defaults.AllowResizeColumns ?? AllowResizeColumns;
+        AllowResizeRows = defaults.AllowResizeRows ?? AllowResizeRows;
         FillHandleEnabled = defaults.FillHandleEnabled ?? FillHandleEnabled;
         AutoCompleteEnabled = defaults.AutoCompleteEnabled ?? AutoCompleteEnabled;
     }

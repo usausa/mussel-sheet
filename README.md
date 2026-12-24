@@ -70,7 +70,7 @@ The `Example` project shows the main features on Server and WebAssembly, a page 
 | **Input rules** | Required, minimum and maximum, length in characters, bytes and digits, pattern, allowed characters and C# validators |
 | **Entry** | Typing starts at once, from the first character of an IME; configurable Enter and Tab, move groups that cycle or lead to the next group, cells Enter and Tab pass over, moving on when a cell is full, and adding a row on the last Enter |
 | **Ranges** | Selection, whole rows and columns with Shift+Space and Ctrl+Space, copy and paste with Excel, rows added past the end or inserted for a paste when the app allows, fill handle with series or values from the app, Ctrl+Enter, Ctrl+D and Ctrl+R |
-| **Structure** | Merged cells, frozen rows and columns, inserting and deleting rows and columns, undo and redo |
+| **Structure** | Merged cells, frozen rows and columns, inserting and deleting rows and columns, resizing them by dragging or to fit their contents, undo and redo |
 | **Data** | Binding to objects, computed cells, C# callbacks for correcting, formatting and styling, and saving the design as JSON |
 | **Scale** | With a fixed `Width` and `Height`, only visible rows and columns are drawn; tested with 10,000 rows x 50 columns |
 | **Languages** | English and Japanese built in, others as data of the same shape; eras, date and time forms with month names and AM and PM, and character sets |

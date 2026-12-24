@@ -6,43 +6,45 @@ public sealed partial class MusselSheetView
 {
     internal async Task<int[]?> UndoFromScriptAsync(bool redo)
     {
-        var target = await ApplyHistoryAsync(redo, false).ConfigureAwait(true);
+        var (_, target) = await ApplyHistoryAsync(redo, false).ConfigureAwait(true);
         return target is { } range ? [range.Top, range.Left, range.Bottom, range.Right] : null;
     }
 
     private async Task<bool> RunHistoryAsync(bool redo)
     {
-        var target = await ApplyHistoryAsync(redo, true).ConfigureAwait(true);
+        var (applied, target) = await ApplyHistoryAsync(redo, true).ConfigureAwait(true);
         if (target is { } range)
         {
             await InvokeScriptAsync("setSelection", range.Top, range.Left, range.Bottom, range.Right).ConfigureAwait(true);
         }
 
-        return target is not null;
+        return applied;
     }
 
-    private async Task<CellRange?> ApplyHistoryAsync(bool redo, bool shifts)
+    private async Task<(bool Applied, CellRange? Target)> ApplyHistoryAsync(bool redo, bool shifts)
     {
+        var resized = false;
         CellRange? target = null;
         using (HoldRender())
         {
             var entry = redo ? history.TakeRedo() : history.TakeUndo();
             while (entry is not null)
             {
-                var applied = entry switch
+                var range = entry switch
                 {
                     CellsEdited edited => await ApplyEditAsync(edited, redo).ConfigureAwait(true),
                     StructureEdited structure => ApplyStructure(structure, redo, shifts),
                     _ => null
                 };
-                target = applied ?? target;
+                target = range ?? target;
+                resized |= (entry is SizesEdited sizes) && Sheet.Resize(sizes.Changes, redo);
                 entry = redo ? history.TakeJoinedRedo(entry) : history.TakeJoinedUndo(entry);
             }
         }
 
         // Undo or redo may have added or removed rows, so send the new sheet map before JS moves
         await SyncMapAsync().ConfigureAwait(true);
-        return target;
+        return (resized || (target is not null), target);
     }
 
     private async Task<CellRange?> ApplyEditAsync(CellsEdited entry, bool redo)

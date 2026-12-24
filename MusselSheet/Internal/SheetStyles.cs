@@ -214,6 +214,23 @@ internal sealed class SheetStyles
         return result;
     }
 
+    // A CSS box holding a hidden ☑ / ☐ for screen readers; only a click on it toggles
+    public static string? GetCheckClass(ResolvedCellSettings settings, object? value)
+    {
+        if (settings.Kind != CellKind.Checkbox)
+        {
+            return null;
+        }
+
+        var on = CellText.IsChecked(value);
+        if (CellText.HasCheckText(settings))
+        {
+            return on ? "mussel-sheet-ct mussel-sheet-on" : "mussel-sheet-ct";
+        }
+
+        return on ? "mussel-sheet-cb mussel-sheet-on" : "mussel-sheet-cb";
+    }
+
     // Inline, as it varies per value; borders and vertical alignment never change by value
     public static string? GetValueStyle(ResolvedCellSettings settings, CellStyle patch)
     {

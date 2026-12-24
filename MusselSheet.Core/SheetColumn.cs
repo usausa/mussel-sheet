@@ -1,6 +1,8 @@
 namespace MusselSheet;
 
-public sealed class SheetColumn
+using MusselSheet.Internal;
+
+public sealed class SheetColumn : ISizedLine
 {
     private int? width;
 
@@ -43,4 +45,12 @@ public sealed class SheetColumn
     }
 
     public string HeaderText => Header ?? CellAddress.ColumnName(Index);
+
+    int? ISizedLine.Size
+    {
+        get => width;
+        set => width = value;
+    }
+
+    int ISizedLine.ActualSize => ActualWidth;
 }
