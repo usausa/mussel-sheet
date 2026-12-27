@@ -221,12 +221,7 @@ public sealed partial class MusselSheetView
         var before = Relocate(selectedRows, selectedColumns) ?? range;
         var after = new CellRange(range.Top, range.Left, range.Bottom + count, range.Right);
         var entry = new RowsEdited(true, anchor, Sheet.CreateRows(count, anchor.Height), anchor.Index + 1, false, before, after);
-        if (PutBack(entry, after) is null)
-        {
-            return null;
-        }
-
-        history.Record(entry);
+        Perform(entry);
         return entry;
     }
 
@@ -250,34 +245,39 @@ public sealed partial class MusselSheetView
         }
 
         using var rendering = HoldRender();
-        using (Sheet.BeginUpdate())
+        try
         {
-            for (var r = 0; r < rows.Length; r++)
+            using (Sheet.BeginUpdate())
             {
-                for (var c = 0; c < columns.Length; c++)
+                for (var r = 0; r < rows.Length; r++)
                 {
-                    var (sheetRow, sheetColumn) = (rows[r], columns[c]);
-                    if ((texts[(r * columns.Length) + c] is not { } text) || !Sheet.Contains(sheetRow) || !Sheet.Contains(sheetColumn) || !IsEditable(sheetRow.Index, sheetColumn.Index))
+                    for (var c = 0; c < columns.Length; c++)
                     {
-                        continue;
-                    }
+                        var (sheetRow, sheetColumn) = (rows[r], columns[c]);
+                        if ((texts[(r * columns.Length) + c] is not { } text) || !Sheet.Contains(sheetRow) || !Sheet.Contains(sheetColumn) || !IsEditable(sheetRow.Index, sheetColumn.Index))
+                        {
+                            continue;
+                        }
 
-                    var result = await ApplyAsync(sheetRow.Index, sheetColumn.Index, Draft(sheetRow.Index, sheetColumn.Index, text), true, reason, batch).ConfigureAwait(true);
-                    if (!result.Ok && result.Stored)
-                    {
-                        marked++;
-                    }
-                    else if (!result.Ok)
-                    {
-                        rejected++;
+                        var result = await ApplyAsync(sheetRow.Index, sheetColumn.Index, Draft(sheetRow.Index, sheetColumn.Index, text), true, reason, batch).ConfigureAwait(true);
+                        if (!result.Ok && result.Stored)
+                        {
+                            marked++;
+                        }
+                        else if (!result.Ok)
+                        {
+                            rejected++;
+                        }
                     }
                 }
             }
         }
-
-        if ((batch.Count > 0) && (generation == history.Generation))
+        finally
         {
-            history.Record(new CellsEdited(batch, edited), joinedTo);
+            if ((batch.Count > 0) && (generation == history.Generation))
+            {
+                history.Record(new CellsEdited(batch, edited), joinedTo);
+            }
         }
 
         return (marked, rejected);
@@ -296,23 +296,28 @@ public sealed partial class MusselSheetView
         var (rows, columns) = (RowsOf(range), ColumnsOf(range));
         var edited = AreaOf(range);
         using var rendering = HoldRender();
-        using (Sheet.BeginUpdate())
+        try
         {
-            foreach (var sheetRow in rows)
+            using (Sheet.BeginUpdate())
             {
-                foreach (var sheetColumn in columns)
+                foreach (var sheetRow in rows)
                 {
-                    if (Sheet.Contains(sheetRow) && Sheet.Contains(sheetColumn) && IsEditable(sheetRow.Index, sheetColumn.Index))
+                    foreach (var sheetColumn in columns)
                     {
-                        await ApplyAsync(sheetRow.Index, sheetColumn.Index, CommitDraft.Clear, true, reason, batch).ConfigureAwait(true);
+                        if (Sheet.Contains(sheetRow) && Sheet.Contains(sheetColumn) && IsEditable(sheetRow.Index, sheetColumn.Index))
+                        {
+                            await ApplyAsync(sheetRow.Index, sheetColumn.Index, CommitDraft.Clear, true, reason, batch).ConfigureAwait(true);
+                        }
                     }
                 }
             }
         }
-
-        if ((batch.Count > 0) && (generation == history.Generation))
+        finally
         {
-            history.Record(new CellsEdited(batch, edited));
+            if ((batch.Count > 0) && (generation == history.Generation))
+            {
+                history.Record(new CellsEdited(batch, edited));
+            }
         }
     }
 

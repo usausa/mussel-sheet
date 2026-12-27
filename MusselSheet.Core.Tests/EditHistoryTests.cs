@@ -68,6 +68,25 @@ public sealed class EditHistoryTests
     }
 
     [Fact]
+    public void ALowerLimitDropsTheOldestEntriesAtOnce()
+    {
+        var history = new EditHistory();
+        EditEntry[] entries = [Entry(), Entry(), Entry(), Entry()];
+        history.Record(entries[0]);
+        history.Record(entries[1], entries[0]);
+        history.Record(entries[2]);
+        history.Record(entries[3]);
+
+        history.Limit = 2;
+        var kept = history.UndoOrder.ToList();
+        history.Limit = 5;
+        history.Limit = 0;
+
+        Assert.Equal([entries[3], entries[2]], kept);
+        Assert.False(history.CanUndo);
+    }
+
+    [Fact]
     public void AJoinedEntryIsTakenWithTheOneBeforeIt()
     {
         var history = new EditHistory();

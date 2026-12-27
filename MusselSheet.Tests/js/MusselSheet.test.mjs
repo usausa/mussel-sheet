@@ -431,6 +431,16 @@ test('TSV and HTML tables are written as in C# ClipboardFormat', () => {
         toHtml([['<a>&\'"', '0123']], (r, c) => c === 1),
         `${style}<table><tr><td>&lt;a&gt;&amp;&#39;&quot;</td><td class="istext" style='mso-number-format:"\\@"'>0123</td></tr></table>`);
     assert.equal(toHtml([['1行目\n2行目']], () => false), `${style}<table><tr><td>1行目<br>2行目</td></tr></table>`);
+    const run = spaces => `<span style="mso-spacerun:yes">${spaces}</span>`;
+    for (const [text, expected] of [
+        ['a b', 'a b'],
+        ['a   b', `a${run('&nbsp;&nbsp; ')}b`],
+        [' a\r\n  b ', `${run(' ')}a<br>${run('&nbsp; ')}b${run(' ')}`],
+        ['a \nb\tc', `a${run(' ')}<br>b&#9;c`],
+        ['a\u3000\u3000b', 'a\u3000\u3000b']
+    ]) {
+        assert.equal(toHtml([[text]], () => false), `${style}<table><tr><td>${expected}</td></tr></table>`);
+    }
 });
 
 test('Enter and Tab in a range go on to the next column or row at its edge and wrap from the last cell to the first, skipping disabled cells', () => {

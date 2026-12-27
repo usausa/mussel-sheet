@@ -104,6 +104,20 @@ public sealed class CellRangeTests
         Assert.Equal(new CellRange(0, 1, 9, 2), clipped);
         Assert.True(CellRange.All.TryClip(3, 4, out clipped));
         Assert.Equal(new CellRange(0, 0, 2, 3), clipped);
-        Assert.False(CellRange.Parse("F1").TryClip(10, 5, out _));
+        Assert.True(new CellRange(-1, -2, 1, 2).TryClip(10, 5, out clipped));
+        Assert.Equal(new CellRange(0, 0, 1, 2), clipped);
+    }
+
+    [Theory]
+    [InlineData(10, 0, 12, 1)]
+    [InlineData(0, 5, 1, 6)]
+    [InlineData(-3, 0, -1, 1)]
+    [InlineData(0, -3, 1, -1)]
+    [InlineData(3, 0, 1, 1)]
+    [InlineData(0, 3, 1, 1)]
+    public void TryClipReturnsFalseWhenNothingIsLeft(int top, int left, int bottom, int right)
+    {
+        Assert.False(new CellRange(top, left, bottom, right).TryClip(10, 5, out var clipped));
+        Assert.Equal(default, clipped);
     }
 }

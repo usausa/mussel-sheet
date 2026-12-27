@@ -500,6 +500,8 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             return;
         }
 
+        using var held = sync.Sheet.HoldComputations();
+
         // ReSharper disable once ForCanBeConvertedToForeach
         for (var i = 0; i < rows.Count; i++)
         {

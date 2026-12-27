@@ -20,6 +20,8 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public ILocator Note => page.Locator(".mussel-sheet-note");
 
+    public ILocator FillRange => page.Locator(".mussel-sheet-fill-range:not([hidden])");
+
     public ILocator Log => page.Locator(".sample-log li");
 
     public ILocator Cell(int row, int column) => page.Locator($".mussel-sheet-row[data-r='{row}'] .mussel-sheet-cell[data-c='{column}']");
@@ -31,6 +33,9 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
     public ILocator Menu => page.Locator(".mussel-sheet-menu");
 
     public ILocator MenuItem(string action) => page.Locator($".mussel-sheet-menu-item[data-action='{action}']");
+
+    public Task PressButtonAsync(string label) =>
+        page.EvaluateAsync("label => [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label).click()", label);
 
     public static Task RightClickAsync(ILocator target) => target.ClickAsync(new() { Button = MouseButton.Right });
 
@@ -47,6 +52,29 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             "() => { const roots = document.querySelectorAll('.mussel-sheet'); return (roots.length > 0) && [...roots].every((root) => root.hasAttribute('data-attached')); }",
             null,
             new() { Timeout = 30_000 });
+
+    public Task WaitForEdgeAsync(int x, int y) =>
+        page.WaitForFunctionAsync(
+            """
+            ([x, y]) => {
+                document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true }));
+                return document.querySelector('.mussel-sheet').hasAttribute('data-resize') && document.querySelector('.mussel-sheet-layer').dataset.mode !== 'committing';
+            }
+            """,
+            new[] { x, y },
+            new() { Timeout = 5000 });
+
+    public Task WaitForDrawnAsync() =>
+        page.WaitForFunctionAsync(
+            """
+            () => {
+                const view = document.querySelector('.mussel-sheet-viewport');
+                const box = view.getBoundingClientRect();
+                return !!document.elementFromPoint(box.left + view.clientWidth - 3, box.top + view.clientHeight - 3)?.closest('.mussel-sheet-cell');
+            }
+            """,
+            null,
+            new() { Timeout = 5000 });
 
     public static Task<int[]> RectAsync(ILocator target) =>
         target.EvaluateAsync<int[]>("e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); }");

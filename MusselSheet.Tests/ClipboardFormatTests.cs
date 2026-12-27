@@ -61,4 +61,17 @@ public sealed class ClipboardFormatTests
 
         Assert.EndsWith("<table><tr><td>1行目<br>2行目</td></tr></table>", ClipboardFormat.ToHtml(rows, (_, _) => false), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("a b", "a b")]
+    [InlineData("a   b", "a<span style=\"mso-spacerun:yes\">&nbsp;&nbsp; </span>b")]
+    [InlineData(" a\r\n  b ", "<span style=\"mso-spacerun:yes\"> </span>a<br><span style=\"mso-spacerun:yes\">&nbsp; </span>b<span style=\"mso-spacerun:yes\"> </span>")]
+    [InlineData("a \nb\tc", "a<span style=\"mso-spacerun:yes\"> </span><br>b&#9;c")]
+    [InlineData("a\u3000\u3000b", "a\u3000\u3000b")]
+    public void HtmlKeepsSpacesAndTabs(string text, string expected)
+    {
+        string[][] rows = [[text]];
+
+        Assert.EndsWith($"<td>{expected}</td></tr></table>", ClipboardFormat.ToHtml(rows, (_, _) => false), StringComparison.Ordinal);
+    }
 }

@@ -486,7 +486,7 @@ public sealed class RangeTests : BunitContext
         var text = cut.Instance.GetRangeText(0, 0, 1, 1);
 
         Assert.Equal("1234\t0123\r\n\t\"a\tb\"\r\n", text.Text);
-        Assert.Equal("<style>.istext{mso-number-format:\"\\@\";}br{mso-data-placement:same-cell;}</style><table><tr><td>1234</td><td class=\"istext\" style='mso-number-format:\"\\@\"'>0123</td></tr><tr><td class=\"istext\" style='mso-number-format:\"\\@\"'></td><td class=\"istext\" style='mso-number-format:\"\\@\"'>a\tb</td></tr></table>", text.Html);
+        Assert.Equal("<style>.istext{mso-number-format:\"\\@\";}br{mso-data-placement:same-cell;}</style><table><tr><td>1234</td><td class=\"istext\" style='mso-number-format:\"\\@\"'>0123</td></tr><tr><td class=\"istext\" style='mso-number-format:\"\\@\"'></td><td class=\"istext\" style='mso-number-format:\"\\@\"'>a&#9;b</td></tr></table>", text.Html);
     }
 
     [Fact]

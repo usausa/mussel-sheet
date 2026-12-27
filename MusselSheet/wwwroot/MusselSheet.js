@@ -1345,8 +1345,15 @@ export function copiedCell(text) {
 }
 
 export function toHtml(rows, isText) {
-    const body = rows.map((row, r) => `<tr>${row.map((cell, c) => `${isText(r, c) ? TEXT_CELL : '<td>'}${escapeHtml(cell).replace(/\r\n|\n|\r/g, '<br>')}</td>`).join('')}</tr>`).join('');
+    const body = rows.map((row, r) => `<tr>${row.map((cell, c) => `${isText(r, c) ? TEXT_CELL : '<td>'}${keepSpaces(escapeHtml(cell)).replace(/\r\n|\n|\r/g, '<br>')}</td>`).join('')}</tr>`).join('');
     return `${EXCEL_STYLE}<table>${body}</table>`;
+}
+
+// Spaces that HTML would drop are written as Excel's own copy writes them
+function keepSpaces(text) {
+    return text
+        .replace(/ {2,}|^ | $/gm, spaces => `<span style="mso-spacerun:yes">${'&nbsp;'.repeat(spaces.length - 1)} </span>`)
+        .replace(/\t/g, '&#9;');
 }
 
 function escapeHtml(text) {
@@ -2009,10 +2016,8 @@ class SheetController {
         }
         if (replaced) {
             this.queue = this.queue.filter(k => k.call);
-            if (this.drag?.mode === 'fill') {
-                this.endDrag();
-            }
         }
+        this.moveFill(shifts, replaced);
         this.moveSizes(shifts, replaced);
         if (this.map.isEmpty) {
             this.lostWhileWaiting ||= this.state === COMMITTING;
@@ -2037,6 +2042,9 @@ class SheetController {
         this.goneWhileWaiting ||= gone && (this.state === COMMITTING);
         if (lost && this.isEditing()) {
             this.finishEdit();
+        }
+        if (gone) {
+            this.notified = null;
         }
         this.notifyActive();
 
@@ -2389,6 +2397,7 @@ class SheetController {
 
         this.composing = false;
         this.compositionEndAt = performance.now();
+        this.attachToPane();
         if (this.isEditing() && this.currentRule().kind === 'autocomplete') {
             this.followSuggestInput(true);
             this.scheduleSuggest();
@@ -3384,7 +3393,8 @@ class SheetController {
             return;
         }
 
-        this.moveTo(pageTarget(this.map.rowTops, this.row, step, this.pageHeight()), this.col);
+        const { bottom } = this.map.mergeAt(this.row, this.col) ?? { bottom: this.row };
+        this.moveTo(pageTarget(this.map.rowTops, step > 0 ? bottom : this.row, step, this.pageHeight()), this.col);
     }
 
     pageHeight() {
@@ -3413,6 +3423,9 @@ class SheetController {
         this.updateSink();
         if (scroll) {
             this.frame.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (!this.note.hidden) {
+                this.placeNote();
+            }
         }
         this.notifyActive();
     }
@@ -3616,8 +3629,11 @@ class SheetController {
             case 'End':
                 c = this.map.cols - 1;
                 break;
+            case 'PageUp':
+                r = pageTarget(this.map.rowTops, clamp(merge.top, 0, this.map.rows - 1), -1, this.pageHeight());
+                break;
             default:
-                r = pageTarget(this.map.rowTops, clamp(r, 0, this.map.rows - 1), key === 'PageUp' ? -1 : 1, this.pageHeight());
+                r = pageTarget(this.map.rowTops, clamp(merge.bottom, 0, this.map.rows - 1), 1, this.pageHeight());
                 break;
         }
         this.extendTo(r, c);
@@ -3806,7 +3822,7 @@ class SheetController {
         style.scrollMarginLeft = cols ? `${this.map.rowHeaderWidth + this.frozenWidth}px` : '0px';
     }
 
-    // Not moved during input or edit, which would break the IME composition; it moves once editing ends
+    // The input is not moved during an IME composition, which would break it; it moves once the composition ends
     attachToPane() {
         const pane = paneOf(this.row, this.col, this.frozenRows, this.frozenCols);
         this.pane = pane;
@@ -3814,7 +3830,7 @@ class SheetController {
         moveInto(this.decorLayers[pane], this.drop);
         moveInto(this.inputLayers[pane], this.tip);
         moveInto(this.inputLayers[pane], this.note);
-        if (!this.isEditing()) {
+        if (!this.composing) {
             moveInto(this.inputLayers[pane], this.sink);
         }
         return pane;
@@ -4205,8 +4221,19 @@ class SheetController {
 
     placeTip() {
         const rect = this.map.cellRect(this.row, this.col);
-        this.tip.style.left = `${rect.x}px`;
+        this.tip.style.left = `${this.messageLeft(this.tip, rect)}px`;
         this.tip.style.top = `${rect.y + rect.h + 2}px`;
+    }
+
+    messageLeft(message, rect) {
+        if (this.opts.autosize) {
+            return rect.x;
+        }
+
+        const frozen = this.col < this.frozenCols;
+        const left = frozen ? 0 : this.viewport.scrollLeft;
+        const first = left + this.map.rowHeaderWidth + (frozen ? 0 : this.frozenWidth);
+        return Math.min(rect.x, Math.max(first, left + this.viewport.clientWidth - message.offsetWidth));
     }
 
     hideTip() {
@@ -4233,13 +4260,20 @@ class SheetController {
 
     placeNote() {
         const rect = this.map.cellRect(this.row, this.col);
+        const style = this.note.style;
+        style.maxHeight = '';
         const height = this.note.offsetHeight;
         const below = rect.y + rect.h + 2;
-        const above = rect.y - height - 2;
-        const v = this.viewport;
-        const flip = !this.opts.autosize && below + height > v.scrollTop + v.clientHeight && above >= v.scrollTop + this.map.headerHeight;
-        this.note.style.left = `${rect.x}px`;
-        this.note.style.top = `${flip ? above : below}px`;
+        const frozen = this.row < this.frozenRows;
+        const top = frozen ? 0 : this.viewport.scrollTop;
+        const roomBelow = top + this.viewport.clientHeight - below;
+        const roomAbove = rect.y - 2 - top - this.map.headerHeight - (frozen ? 0 : this.frozenHeight);
+        const flip = !this.opts.autosize && roomBelow < height && roomAbove > Math.max(roomBelow, 0);
+        style.left = `${this.messageLeft(this.note, rect)}px`;
+        style.top = `${flip ? rect.y - 2 - Math.min(height, roomAbove) : below}px`;
+        if (flip) {
+            style.maxHeight = `${roomAbove}px`;
+        }
     }
 
     // ---- Lists, suggestions and calendar ----
@@ -5666,6 +5700,19 @@ class SheetController {
         this.sizes = this.sizes.filter(x => x !== line);
         this.place();
         this.checkViewport(line.size !== line.start);
+    }
+
+    moveFill(shifts, replaced) {
+        if (this.drag?.mode !== 'fill') {
+            return;
+        }
+
+        this.drag.source = replaced ? null : shifts.reduce((range, shift) => range && shiftRange(range, shift), this.drag.source);
+        if (this.drag.source) {
+            this.dragTo();
+        } else {
+            this.endDrag();
+        }
     }
 
     moveSizes(shifts, replaced) {

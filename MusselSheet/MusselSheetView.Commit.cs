@@ -199,21 +199,18 @@ public sealed partial class MusselSheetView
             return new CommitResult(error is null, error, true);
         }
 
-        var generation = history.Generation;
-        Sheet.SetInput(row, column, after.Value, after.Input, after.Error);
+        // Recorded first, because a computation can throw after the value is stored
         var change = new CellChange(sheetRow, sheetColumn, before, after);
         if (batch is null)
         {
-            if (generation == history.Generation)
-            {
-                history.Record(new CellsEdited([change]));
-            }
+            history.Record(new CellsEdited([change]));
         }
         else
         {
             batch.Add(change);
         }
 
+        Sheet.SetInput(row, column, after.Value, after.Input, after.Error);
         await HandleAsync(CellCommitted, new CellCommittedEventArgs(Sheet, new CellAddress(sheetRow.Index, sheetColumn.Index), before.Value, value, error, reason)).ConfigureAwait(true);
         return new CommitResult(error is null, error, true);
     }

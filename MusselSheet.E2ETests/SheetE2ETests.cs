@@ -1259,6 +1259,110 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Note).ToBeHiddenAsync();
     }
 
+    [Fact]
+    public async Task AnInputMessageGoesWhereThereIsMoreRoomAndStaysClearOfTheFrozenRows()
+    {
+        var sample = await OpenWithMessagesAsync();
+        await ChooseAsync(sample, "Height", "240px");
+        await ChooseAsync(sample, "FrozenRows", "3");
+        await Expect(sample.Page.Locator(".mussel-sheet-top .mussel-sheet-row")).ToHaveCountAsync(3);
+        await sample.Page.AddStyleTagAsync(new() { Content = ":where(.mussel-sheet) * { box-sizing: content-box; }" });
+        await sample.Cell(3, 1).ClickAsync();
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B4");
+
+        var result = await sample.Page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const root = document.querySelector('.mussel-sheet');
+                const [view, note, frozen] = ['viewport', 'note', 'top'].map(x => root.querySelector(`.mussel-sheet-${x}`));
+                const press = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+                const place = () => {
+                    const active = root.querySelector('.mussel-sheet-active');
+                    const [cell, message, area] = [active, note, view].map(x => x.getBoundingClientRect());
+                    const inFrozen = !!active.closest('.mussel-sheet-pane-ts, .mussel-sheet-pane-t');
+                    const top = inFrozen ? area.top + 24 : frozen.getBoundingClientRect().bottom;
+                    const short = note.scrollHeight > note.clientHeight && getComputedStyle(note).overflowY === 'hidden';
+                    const side = message.top >= cell.bottom ? 'below' : message.bottom <= cell.top && message.top >= top - 0.5 ? 'above' : 'covered';
+                    return side + (short || message.bottom > area.top + view.clientHeight ? ', cut' : '');
+                };
+                const walk = (key, count) => Array.from({ length: count }, () => {
+                    press(key);
+                    return place();
+                });
+                const resize = height => view.style.height = `${height}px`;
+                const result = { down: walk('ArrowDown', 6), up: walk('ArrowUp', 6) };
+                resize(420);
+                result.wide = walk('ArrowDown', 8);
+                walk('ArrowUp', 9);
+                resize(130);
+                view.scrollTop = 200;
+                result.frozen = [...walk('ArrowUp', 1), ...walk('ArrowDown', 1), view.scrollTop > 0];
+                resize(160);
+                result.low = walk('ArrowDown', 4);
+                resize(100);
+                result.narrow = walk('ArrowDown', 2);
+                return Object.entries(result).map(([name, places]) => `${name}: ${places.join(' | ')}`);
+            }
+            """);
+
+        string[] expected =
+        [
+            "down: below | below, cut | above, cut | above | above | above",
+            "up: above | above, cut | below, cut | below | below | below",
+            "wide: below | below | below | below | below | below | below | below",
+            "frozen: below, cut | above, cut | true",
+            "low: below, cut | above, cut | above, cut | above, cut",
+            "narrow: below, cut | below, cut"
+        ];
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public async Task MessagesStayInsideTheRightEdgeAndClearOfTheFrozenColumns()
+    {
+        const string note = ".mussel-sheet-note";
+        var sample = await OpenWithMessagesAsync();
+
+        await sample.Cell(1, 4).ClickAsync();
+        await WaitForPlaceAsync(note, "at the cell");
+
+        await ChooseAsync(sample, "Height", "240px");
+        await Expect(sample.Page.Locator(".mussel-sheet")).ToHaveCSSAsync("height", "240px");
+        await sample.Cell(1, 4).ClickAsync();
+        await WaitForPlaceAsync(note, "at the right edge");
+        await sample.Keyboard.TypeAsync("abc");
+        await sample.Keyboard.PressAsync("Enter");
+        await WaitForPlaceAsync(".mussel-sheet-tip", "at the right edge");
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Cell(1, 1).ClickAsync();
+        await WaitForPlaceAsync(note, "at the cell");
+
+        await ChooseAsync(sample, "FrozenColumns", "2");
+        await Expect(sample.Page.Locator(".mussel-sheet-pane-l .mussel-sheet-active")).ToHaveCountAsync(1);
+        await sample.Page.EvaluateAsync("() => { document.querySelector('.mussel-sheet').style.width = '400px'; }");
+        await sample.Cell(1, 3).ClickAsync();
+        await WaitForPlaceAsync(note, "beside the frozen columns");
+        await sample.Cell(1, 1).ClickAsync();
+        await WaitForPlaceAsync(note, "at the right edge");
+
+        Task WaitForPlaceAsync(string selector, string place) =>
+            sample.Page.WaitForFunctionAsync(
+                """
+                ([selector, place]) => {
+                    const rect = name => document.querySelector(name).getBoundingClientRect();
+                    const message = rect(selector);
+                    const right = rect('.mussel-sheet-viewport').left + document.querySelector('.mussel-sheet-viewport').clientWidth;
+                    const near = (a, b) => Math.abs(a - b) <= 1;
+                    const at = near(message.left, rect('.mussel-sheet-active').left) ? 'at the cell'
+                        : near(message.right, right) ? 'at the right edge'
+                        : near(message.left, rect(".mussel-sheet-row[data-r='1'] .mussel-sheet-cell[data-c='1']").right) ? 'beside the frozen columns' : '';
+                    return at === place;
+                }
+                """,
+                new[] { selector, place },
+                new() { Timeout = 5000 });
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task EnterAndTabPassOverTheNotesWhileArrowsAndClicksStopThere(string mode)
@@ -1591,7 +1695,9 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(model).ToContainTextAsync("\"function\": \"Amount\"");
         await Expect(model).ToContainTextAsync("\"frozenRows\": 3");
 
+        await sample.RecordCallsAsync();
         await rebuild.ClickAsync();
+        await sample.WaitForCallAsync("OnActiveCellChangedAsync");
         await Expect(sample.Page.Locator(".mussel-sheet-top .mussel-sheet-row")).ToHaveCountAsync(3);
         await Expect(sample.Cell(3, 0)).ToHaveTextAsync(string.Empty);
         await Expect(sample.Cell(2, 0)).ToHaveTextAsync("Item");
@@ -1898,6 +2004,98 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Page.Mouse.UpAsync();
         await Expect(sample.Cell(14, 1)).ToHaveTextAsync("3");
         await Expect(sample.Cell(15, 1)).ToHaveTextAsync("16");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFillDraggedAsTheAppInsertsARowStartsFromItsCell(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Cell(4, 1).ClickAsync();
+        await sample.Cell(11, 1).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await sample.Keyboard.PressAsync("Delete");
+        await Expect(sample.Cell(11, 1)).ToHaveTextAsync(string.Empty);
+
+        await DragFillAsync(sample, 3, 6);
+        await sample.PressButtonAsync("Insert at row 2");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B5");
+        await sample.Page.WaitForFunctionAsync(
+            """
+            () => {
+                const top = selector => Math.round(document.querySelector(selector).getBoundingClientRect().top);
+                return top('.mussel-sheet-fill-range:not([hidden])') === top(".mussel-sheet-row[data-r='4'] .mussel-sheet-cell[data-c='1']") - 1;
+            }
+            """,
+            null,
+            new() { Timeout = 5000 });
+        await sample.Page.Mouse.UpAsync();
+
+        await Expect(sample.Cell(6, 1)).ToHaveTextAsync("4");
+        await Expect(sample.Cell(5, 1)).ToHaveTextAsync("4");
+        await Expect(sample.Cell(4, 1)).ToHaveTextAsync("4");
+        await Expect(sample.Cell(3, 1)).ToHaveTextAsync("3");
+        await Expect(sample.Cell(7, 1)).ToHaveTextAsync(string.Empty);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFillDraggedFromACellTheAppRemovesFillsNothing(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+
+        await DragFillAsync(sample, 0, 2);
+        await Expect(sample.FillRange).ToHaveCountAsync(1);
+        await sample.PressButtonAsync("Delete the first row");
+        await Expect(sample.FillRange).ToHaveCountAsync(0);
+        await sample.Page.Mouse.UpAsync();
+
+        await sample.Cell(0, 1).ClickAsync();
+        await sample.Keyboard.PressAsync("ArrowDown");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B2");
+        await Expect(sample.Cell(0, 1)).ToHaveTextAsync("2");
+        await Expect(sample.Cell(1, 1)).ToHaveTextAsync("3");
+        await Expect(sample.Cell(2, 1)).ToHaveTextAsync("4");
+    }
+
+    [Fact]
+    public async Task AFillDragKeepsTheCellsThatAreLeftAndEndsWithTheSheet()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(8, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, map } = window.script;
+                const drag = (shifts, generation) => {
+                    controller.setMap(map(8), [], generation);
+                    controller.select({ r: 2, c: 0 }, { r: 4, c: 1 });
+                    controller.startDrag('fill');
+                    controller.drag.source = controller.fillSource();
+                    controller.setMap(map(8), shifts, generation);
+                    const { top, left, bottom, right } = controller.drag?.source ?? {};
+                    controller.endDrag();
+                    return [top, left, bottom, right];
+                };
+                const replace = () => {
+                    controller.startDrag('fill');
+                    controller.drag.source = controller.fillSource();
+                    controller.setMap(map(8), [], 2);
+                    return controller.drag;
+                };
+                return JSON.stringify({
+                    still: drag([], 1),
+                    rows: drag([{ axis: 'row', index: 0, count: 2 }], 1),
+                    columns: drag([{ axis: 'col', index: 0, count: 1 }], 1),
+                    inside: drag([{ axis: 'row', index: 3, count: 1 }], 1),
+                    part: drag([{ axis: 'row', index: 3, count: -4 }], 1),
+                    both: drag([{ axis: 'row', index: 0, count: 1 }, { axis: 'row', index: 0, count: -3 }], 1),
+                    replaced: replace(),
+                });
+            }
+            """);
+
+        Assert.Equal("""{"still":[2,0,4,1],"rows":[4,0,6,1],"columns":[2,1,4,2],"inside":[2,0,5,1],"part":[2,0,2,1],"both":[0,0,2,1],"replaced":null}""", result);
     }
 
     [Fact]
@@ -3311,6 +3509,63 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B2");
     }
 
+    [Theory]
+    [InlineData("Insert at row 2", 2, false)]
+    [InlineData("Insert at row 2", 2, true)]
+    [InlineData("Delete the first row", 1, false)]
+    [InlineData("Delete the first row", 1, true)]
+    public async Task TheTextBeingTypedStaysOnItsCellWhenTheAppMovesItAcrossTheFrozenRows(string button, int row, bool composing)
+    {
+        var sample = await OpenAsync("playground", "server");
+        await ChooseAsync(sample, "FrozenRows", "2");
+        await Expect(sample.Page.Locator(".mussel-sheet-top .mussel-sheet-row")).ToHaveCountAsync(2);
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var cdp = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+
+        await sample.Cell(3 - row, 1).ClickAsync();
+        if (composing)
+        {
+            await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "12", ["selectionStart"] = 2, ["selectionEnd"] = 2 });
+        }
+        else
+        {
+            await sample.Keyboard.TypeAsync("12");
+        }
+
+        await sink.EvaluateAsync("x => { window.sinkLayer = x.parentElement; }");
+        await sample.PressButtonAsync(button);
+        await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: B{row + 1}");
+        if (composing)
+        {
+            await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "123", ["selectionStart"] = 3, ["selectionEnd"] = 3 });
+            await Expect(sink).ToHaveValueAsync("123");
+
+            // The input is not moved while composing
+            Assert.True(await sink.EvaluateAsync<bool>("x => x.parentElement === window.sinkLayer"));
+            await cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "123" });
+        }
+        else
+        {
+            await sample.Keyboard.TypeAsync("3");
+        }
+
+        await Expect(sink).ToHaveValueAsync("123");
+        await sample.Page.WaitForFunctionAsync(
+            """
+            row => {
+                const cell = document.querySelector(`.mussel-sheet-row[data-r='${row}'] .mussel-sheet-cell[data-c='1']`).getBoundingClientRect();
+                return document.elementFromPoint(cell.left + 5, cell.top + (cell.height / 2)) === document.querySelector('.mussel-sheet-sink');
+            }
+            """,
+            row,
+            new() { Timeout = 5000 });
+
+        // An Enter right after the composition ends belongs to the IME
+        await sample.Page.WaitForTimeoutAsync(200);
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(row, 1)).ToHaveTextAsync("123");
+    }
+
     [Fact]
     public async Task PageKeysMoveByAScreen()
     {
@@ -3321,6 +3576,41 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.ActiveCell).ToHaveTextAsync(new Regex("^Active cell: B1[0-9]$"));
         await sample.Keyboard.PressAsync("PageUp");
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B1");
+    }
+
+    [Fact]
+    public async Task PageKeysLeaveATallMergeFromItsFarEdge()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(60, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, root, map, sink } = window.script;
+                root.querySelector('.mussel-sheet-viewport').style.height = '144px';
+                controller.setMap({ ...map(60), merges: [6, 1, 31, 1] }, [], 1);
+                const press = (key, shiftKey) => sink.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+                const move = (row, key) => {
+                    controller.moveTo(row, 1);
+                    press(key, false);
+                    return controller.row;
+                };
+                const extend = (row, extent, key) => {
+                    controller.select({ r: row, c: 1 }, { r: extent, c: 1 });
+                    press(key, true);
+                    return controller.extent.r;
+                };
+                return JSON.stringify({
+                    plain: [move(40, 'PageDown'), move(40, 'PageUp')],
+                    merge: [move(6, 'PageDown'), move(6, 'PageUp'), move(34, 'PageUp')],
+                    extended: [extend(40, 41, 'PageDown'), extend(40, 41, 'PageUp')],
+                    extendedMerge: [extend(6, 6, 'PageDown'), extend(40, 30, 'PageDown'), extend(40, 30, 'PageUp')],
+                });
+            }
+            """);
+
+        Assert.Equal("""{"plain":[44,36],"merge":[35,2,6],"extended":[45,37],"extendedMerge":[35,35,2]}""", result);
     }
 
     [Fact]
@@ -3647,6 +3937,33 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B3");
         await Expect(sample.Cell(1, 1)).ToHaveTextAsync("2");
+    }
+
+    [Fact]
+    public async Task TheActiveCellIsToldAgainWhenTheSheetIsReplacedOrItsRowIsDeleted()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(6, ["text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, map, callsOf } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+                await settle();
+                controller.moveTo(2, 0);
+                await settle();
+                controller.setMap(map(6), [], 2, 2);
+                await settle();
+                controller.setMap(map(5), [{ axis: 'row', index: 2, count: -1 }], 2, 3);
+                await settle();
+                controller.setMap(map(6), [{ axis: 'row', index: 4, count: 1 }], 2, 4);
+                await settle();
+                return JSON.stringify(callsOf('OnActiveCellChangedAsync').map(x => [x[0], x[6]]));
+            }
+            """);
+
+        Assert.Equal("[[0,1],[2,1],[2,2],[2,3]]", result);
     }
 
     [Fact]
@@ -4106,6 +4423,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Page.GetByLabel("ShowRowHeaders").UncheckAsync();
         await ChooseAsync(sample, "FrozenColumns", "2");
         await ChooseAsync(sample, "Height", "240px");
+        await Expect(sample.Page.Locator(".mussel-sheet")).ToHaveCSSAsync("height", "240px");
         await sample.Page.EvaluateAsync("() => document.querySelector('.mussel-sheet-viewport').style.width = '320px'");
         var cap = sample.Page.Locator(".mussel-sheet-pane-ts > .mussel-sheet-cap");
         await sample.Cell(0, 2).ClickAsync();
@@ -4559,11 +4877,14 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             await sample.ScrollSheetAsync(left, top);
             var header = rows ? sample.RowHeader(index) : sample.ColumnHeader(index);
             await Expect(header).ToHaveCountAsync(1);
+            await sample.WaitForDrawnAsync();
             var before = await LayoutAsync(sample);
             await DragEdgeAsync(sample, header, rows, moved);
+            await sample.WaitForDrawnAsync();
             var dragged = await LayoutAsync(sample);
 
             await ReleaseSizeAsync(sample);
+            await sample.WaitForDrawnAsync();
 
             Assert.NotEqual(before, dragged);
             Assert.Equal(dragged, await LayoutAsync(sample));
@@ -4627,6 +4948,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             await Expect(sample.ColumnHeader(column)).ToHaveCSSAsync("width", "100px");
         }
 
+        await Expect(sample.Page.Locator(".mussel-sheet-layer")).ToHaveAttributeAsync("data-mode", "ready");
         await sample.Cell(2, 1).ClickAsync();
         await sample.Cell(4, 3).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
         await DragEdgeAsync(sample, sample.RowHeader(3), true, 10);
@@ -4751,6 +5073,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await DragEdgeAsync(sample, sample.RowHeader(0), true, 20);
         await PressButtonAsync(sample, "Delete the first row");
         await Expect(sample.Cell(4, 0)).ToHaveTextAsync("Item 5");
+        await WaitForSizesAsync(sample);
         await sample.Page.Mouse.UpAsync();
         await Expect(sample.RowHeader(0)).ToHaveCSSAsync("height", "24px");
         await Expect(sample.RowHeader(4)).ToHaveCSSAsync("height", "44px");
@@ -5036,6 +5359,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         var (x, y) = await EdgeAsync(header, rows).ConfigureAwait(true);
         await sample.Page.Mouse.MoveAsync(x, y).ConfigureAwait(true);
+        await sample.WaitForEdgeAsync(x, y).ConfigureAwait(true);
         await sample.Page.Mouse.DownAsync().ConfigureAwait(true);
         await sample.Page.Mouse.MoveAsync(rows ? x : x + moved, rows ? y + moved : y, new() { Steps = 3 }).ConfigureAwait(true);
     }
@@ -5075,6 +5399,38 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         sample.Page.EvaluateAsync<bool>(
             "([selector, x, y]) => [...document.querySelectorAll(selector)].some((e) => { const b = e.getBoundingClientRect(); return !e.hidden && (x >= b.left) && (x <= b.right) && (y >= b.top) && (y <= b.bottom); })",
             new object[] { selector, x, y });
+
+    private static async Task DragFillAsync(SamplePage sample, int from, int to)
+    {
+        await sample.Cell(from, 1).ClickAsync().ConfigureAwait(true);
+        await sample.Page.Locator(".mussel-sheet-fill").HoverAsync().ConfigureAwait(true);
+        await sample.Page.Mouse.DownAsync().ConfigureAwait(true);
+        await sample.Cell(to, 1).HoverAsync().ConfigureAwait(true);
+    }
+
+    private async Task<SamplePage> OpenWithMessagesAsync()
+    {
+        var sample = opened = await app.OpenBlankAsync().ConfigureAwait(true);
+        await sample.Page.AddInitScriptAsync(
+            """
+            (() => {
+                const parse = JSON.parse;
+                JSON.parse = function (text, reviver) {
+                    const value = parse.call(this, text, reviver);
+                    for (const item of Array.isArray(value) ? value : []) {
+                        for (const rule of item?.rules ?? []) {
+                            rule.note = 'The first line of a message of four lines\nThe second line\nThe third line\nThe last line';
+                            rule.message = 'A message longer than its column';
+                        }
+                    }
+                    return value;
+                };
+            })();
+            """).ConfigureAwait(true);
+        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? "server"}?redirect=%2Fplayground").ConfigureAwait(true);
+        await sample.WaitForSheetAsync().ConfigureAwait(true);
+        return sample;
+    }
 
     private async Task<SamplePage> OpenHoldingCommitsAsync()
     {

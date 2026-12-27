@@ -1,7 +1,5 @@
 namespace MusselSheet.Internal;
 
-using System.Diagnostics.CodeAnalysis;
-
 internal interface ISheetBinding
 {
     bool IsApplying { get; }
@@ -94,8 +92,10 @@ internal sealed class BindingSync
     // True while the binding itself changes the sheet, so it can ignore the resulting change notifications
     public bool IsApplying => applying > 0;
 
+    // The computations run after the binding is done, so it writes their results to the properties
     public void Apply(Action action)
     {
+        using var held = Sheet.HoldComputations();
         applying++;
         try
         {
@@ -108,7 +108,6 @@ internal sealed class BindingSync
     }
 
     // Skips values the property type cannot take; a setter exception becomes the error mark; true when the cell is to show the property back
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A setter's exception is the app's rule failing, so it becomes the error mark of the cell")]
     public bool Write(object target, BoundProperty property, SheetRow row, SheetColumn column)
     {
         if (!property.CanWrite || !IsCurrent(row, column) || !property.TryConvert(Sheet.GetValue(row.Index, column.Index), target, out var value))
@@ -116,18 +115,7 @@ internal sealed class BindingSync
             return false;
         }
 
-        string? error = null;
-        if (!Equals(property.Get(target), value))
-        {
-            try
-            {
-                property.Set(target, value);
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-            }
-        }
+        var error = Equals(property.Get(target), value) ? null : AppCall.Catch((property, target, value), static x => x.property.Set(x.target, x.value))?.Message;
 
         // The setter can insert or delete rows and columns, so the cell is found again
         if (!IsCurrent(row, column))

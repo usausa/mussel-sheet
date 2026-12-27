@@ -45,6 +45,21 @@ public sealed class MergeTests : BunitContext
         Assert.Empty(sheet.MergeAreas);
     }
 
+    [Theory]
+    [InlineData(-1, 0, 2, 2)]
+    [InlineData(0, -1, 2, 2)]
+    [InlineData(3, 0, 1, 1)]
+    [InlineData(0, 3, 1, 1)]
+    public void ARefusedMergeKeepsTheOtherMerges(int top, int left, int bottom, int right)
+    {
+        var sheet = new Sheet(6, 4);
+        sheet.Range("A1:B2").Merge();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => sheet.Merge(new CellRange(top, left, bottom, right)));
+
+        Assert.Equal([CellRange.Parse("A1:B2")], sheet.MergeAreas);
+    }
+
     [Fact]
     public void MergesFollowInsertedAndRemovedRowsAndColumns()
     {

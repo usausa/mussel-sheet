@@ -23,8 +23,7 @@ public sealed partial class MusselSheetView
         // Undo returns to the cell where Enter was pressed; redo goes back to the added row
         var index = anchor.Index + 1;
         var entry = new RowsEdited(true, anchor, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, cellColumn.Index), CellRange.Cell(index, cellColumn.Index));
-        PutBack(entry, entry.After);
-        history.Record(entry);
+        Perform(entry);
         await SyncMapAsync().ConfigureAwait(true);
         return true;
     }
@@ -80,8 +79,7 @@ public sealed partial class MusselSheetView
         var index = below ? anchor.Index + 1 : anchor.Index;
         var after = new CellRange(index, span.First, index + count - 1, span.Last);
         var entry = new RowsEdited(true, index > 0 ? Sheet.Rows[index - 1] : null, Sheet.CreateRows(count, anchor.Height), index, !below, before, after);
-        PutBack(entry, after);
-        history.Record(entry);
+        Perform(entry);
         return entry;
     }
 
@@ -108,8 +106,7 @@ public sealed partial class MusselSheetView
 
         var moved = Relocate(rows, columns, selection);
         var entry = new RowsEdited(false, moved.Top > 0 ? Sheet.Rows[moved.Top - 1] : null, rows, moved.Top, false, moved, moved) { Present = true };
-        TakeAway(entry, moved);
-        history.Record(entry);
+        Perform(entry);
         return Clipped(selection, active, moved);
     }
 
@@ -129,8 +126,7 @@ public sealed partial class MusselSheetView
         var before = Relocate(rows, columns, selection);
         var after = new CellRange(before.Top, index, before.Bottom, index + count - 1);
         var entry = new ColumnsEdited(true, index > 0 ? Sheet.Columns[index - 1] : null, Sheet.CreateColumns(count, anchor.Width), index, !right, before, after);
-        PutBack(entry, after);
-        history.Record(entry);
+        Perform(entry);
         return (after, new CellAddress(before.Top + active.Row - selection.Top, index));
     }
 
@@ -152,9 +148,21 @@ public sealed partial class MusselSheetView
 
         var moved = Relocate(rows, columns, selection);
         var entry = new ColumnsEdited(false, moved.Left > 0 ? Sheet.Columns[moved.Left - 1] : null, columns, moved.Left, false, moved, moved) { Present = true };
-        TakeAway(entry, moved);
-        history.Record(entry);
+        Perform(entry);
         return Clipped(selection, active, moved);
+    }
+
+    // A computation can throw when the rows or columns are already in place, so the step is recorded all the same
+    private void Perform(StructureEdited entry)
+    {
+        try
+        {
+            ApplyStructure(entry, true, false);
+        }
+        finally
+        {
+            history.Record(entry);
+        }
     }
 
     private CellRange? ApplyStructure(StructureEdited entry, bool redo, bool shifts)
@@ -207,9 +215,9 @@ public sealed partial class MusselSheetView
         var before = Sheet.Rules.ToArray();
         var rules = RulesToPut(entry, Axis.Row, index, entry.Rows.Count, Sheet.RowCount);
         var (merges, mergesBefore) = MergesToPut(entry, Axis.Row, index, entry.Rows.Count);
-        OwnStructure(() => Sheet.PutRows(index, entry.Rows, rules, merges));
         (entry.RulesWith, entry.RulesWithout, entry.Present) = (rules, before, true);
         (entry.MergesWith, entry.MergesWithout) = (merges, mergesBefore);
+        OwnStructure(() => Sheet.PutRows(index, entry.Rows, rules, merges));
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
@@ -225,9 +233,9 @@ public sealed partial class MusselSheetView
         var before = Sheet.Rules.ToArray();
         var rules = RulesToTake(entry, Axis.Row, index, count);
         var (merges, mergesBefore) = MergesToTake(entry, Axis.Row, index, count);
-        OwnStructure(() => Sheet.TakeRows(index, count, rules, merges));
         (entry.RulesWith, entry.RulesWithout, entry.Present) = (before, rules, false);
         (entry.MergesWith, entry.MergesWithout) = (mergesBefore, merges);
+        OwnStructure(() => Sheet.TakeRows(index, count, rules, merges));
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
@@ -247,9 +255,10 @@ public sealed partial class MusselSheetView
         var before = Sheet.Rules.ToArray();
         var rules = RulesToPut(entry, Axis.Column, index, entry.Columns.Count, Sheet.ColumnCount);
         var (merges, mergesBefore) = MergesToPut(entry, Axis.Column, index, entry.Columns.Count);
-        OwnStructure(() => Sheet.PutColumns(index, entry.Columns, entry.Cells, rules, merges));
+        var cells = entry.Cells;
         (entry.RulesWith, entry.RulesWithout, entry.Present, entry.Cells) = (rules, before, true, null);
         (entry.MergesWith, entry.MergesWithout) = (merges, mergesBefore);
+        OwnStructure(() => Sheet.PutColumns(index, entry.Columns, cells, rules, merges));
         return Shift(target, Axis.Column, index - entry.Index);
     }
 
@@ -264,9 +273,10 @@ public sealed partial class MusselSheetView
         var before = Sheet.Rules.ToArray();
         var rules = RulesToTake(entry, Axis.Column, index, count);
         var (merges, mergesBefore) = MergesToTake(entry, Axis.Column, index, count);
-        OwnStructure(() => entry.Cells = Sheet.TakeColumns(index, count, rules, merges));
-        (entry.RulesWith, entry.RulesWithout, entry.Present) = (before, rules, false);
+        var cells = new Dictionary<SheetRow, CellData?[]>();
+        (entry.RulesWith, entry.RulesWithout, entry.Present, entry.Cells) = (before, rules, false, cells);
         (entry.MergesWith, entry.MergesWithout) = (mergesBefore, merges);
+        OwnStructure(() => Sheet.TakeColumns(index, count, rules, merges, cells));
         return Shift(target, Axis.Column, index - entry.Index);
     }
 

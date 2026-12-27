@@ -848,9 +848,11 @@
 .mussel-sheet-note {
     position: absolute;
     z-index: 0;
+    box-sizing: border-box;
     width: max-content;
     max-width: 280px;
     padding: 4px 8px;
+    overflow: hidden;
     border: 1px solid var(--mussel-sheet-note-border);
     border-radius: 2px;
     background: var(--mussel-sheet-note-bg);

@@ -2,9 +2,10 @@ namespace MusselSheet.Internal;
 
 using System.Buffers;
 using System.Text;
+using System.Text.RegularExpressions;
 
 // Must stay in step with parseClipboard, toTsv and toHtml in MusselSheet.js: change both together
-internal static class ClipboardFormat
+internal static partial class ClipboardFormat
 {
     // A <style> class like Excel's own copy keeps leading zeros; mso-data-placement keeps <br> in the cell
     private const string ExcelStyle = "<style>.istext{mso-number-format:\"\\@\";}br{mso-data-placement:same-cell;}</style>";
@@ -76,7 +77,7 @@ internal static class ClipboardFormat
             builder.Append("<tr>");
             for (var c = 0; c < rows[r].Count; c++)
             {
-                builder.Append(isText(r, c) ? TextCell : "<td>").Append(BreakLines(Escape(rows[r][c]))).Append("</td>");
+                builder.Append(isText(r, c) ? TextCell : "<td>").Append(BreakLines(KeepSpaces(Escape(rows[r][c])))).Append("</td>");
             }
 
             builder.Append("</tr>");
@@ -84,6 +85,13 @@ internal static class ClipboardFormat
 
         return builder.Append("</table>").ToString();
     }
+
+    // Spaces that HTML would drop are written as Excel's own copy writes them
+    private static string KeepSpaces(string text) =>
+        DroppedSpaces.Replace(text, static x => $"<span style=\"mso-spacerun:yes\">{String.Concat(Enumerable.Repeat("&nbsp;", x.Length - 1))} </span>").Replace("\t", "&#9;", StringComparison.Ordinal);
+
+    [GeneratedRegex(@" {2,}|(?<![^\r\n]) | (?![^\r\n])")]
+    private static partial Regex DroppedSpaces { get; }
 
     private static string BreakLines(string text) =>
         text.Replace("\r\n", "<br>", StringComparison.Ordinal).Replace("\n", "<br>", StringComparison.Ordinal).Replace("\r", "<br>", StringComparison.Ordinal);

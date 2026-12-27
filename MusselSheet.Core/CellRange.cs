@@ -117,14 +117,14 @@ public readonly record struct CellRange
 
     public bool TryClip(int rowCount, int columnCount, out CellRange clipped)
     {
-        clipped = default;
-        if ((Top >= rowCount) || (Left >= columnCount))
+        clipped = new CellRange(Math.Max(Top, 0), Math.Max(Left, 0), Math.Min(Bottom, rowCount - 1), Math.Min(Right, columnCount - 1));
+        if ((clipped.Top <= clipped.Bottom) && (clipped.Left <= clipped.Right))
         {
-            return false;
+            return true;
         }
 
-        clipped = new CellRange(Top, Left, Math.Min(Bottom, rowCount - 1), Math.Min(Right, columnCount - 1));
-        return true;
+        clipped = default;
+        return false;
     }
 
     public override string ToString()

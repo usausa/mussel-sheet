@@ -7,7 +7,19 @@ internal sealed class EditHistory
 
     private readonly Stack<EditEntry> redo = new();
 
-    public int Limit { get; set; } = 100;
+    public int Limit
+    {
+        get;
+        set
+        {
+            var reduced = value < field;
+            field = value;
+            if (reduced)
+            {
+                Trim();
+            }
+        }
+    } = 100;
 
     public bool CanUndo => undo.Count > 0;
 
@@ -32,6 +44,12 @@ internal sealed class EditHistory
     {
         entry.JoinedTo = ReferenceEquals(undo.Last?.Value, joinedTo) ? joinedTo : null;
         undo.AddLast(entry);
+        Trim();
+        redo.Clear();
+    }
+
+    private void Trim()
+    {
         var limit = Math.Max(Limit, 0);
         while ((undo.Count > limit) && (undo.Count(x => x.JoinedTo is null) > limit))
         {
@@ -41,8 +59,6 @@ internal sealed class EditHistory
             }
             while (undo.First?.Value.JoinedTo is not null);
         }
-
-        redo.Clear();
     }
 
     public EditEntry? TakeUndo()

@@ -177,6 +177,7 @@ sheet.Compute("D7", ["D4:D6"], static x => x.Values("D4:D6").OfType<decimal>().S
 ```
 
 The function runs after a watched cell changes, and reads cells by the address it was registered with, even after rows are inserted. The target cells become read-only.  
+An exception of the function reaches the caller after the other cells are computed, and the cell keeps its value.  
 It receives `CellComputeContext`: `Sheet`, `Address`, `Get<T>(address)` and `Values(address)`. `SheetComputation` has `Refresh()` and `Dispose()`.  
 
 ## 💾 Design

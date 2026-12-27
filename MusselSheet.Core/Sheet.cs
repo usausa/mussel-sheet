@@ -218,29 +218,47 @@ public sealed partial class Sheet
             Restructured?.Invoke(this, e);
         }
 
-        var cells = CellsFor(e);
-        NotifyBindings(e, cells);
-        NotifyComputations(e, cells is null ? e.Range : cells.CurrentRange(this));
-
-        if (updateDepth > 0)
+        try
         {
-            pendingReset = true;
+            Follow(e);
+        }
+        finally
+        {
+            if (updateDepth > 0)
+            {
+                pendingReset = true;
+            }
+            else
+            {
+                Changed?.Invoke(this, e);
+            }
+        }
+    }
+
+    // The computations wait for the bindings, so their results are written to the properties too
+    private void Follow(SheetChangedEventArgs e)
+    {
+        if ((bindings.Count == 0) && (computations.Count == 0))
+        {
             return;
         }
 
-        Changed?.Invoke(this, e);
+        using var held = HoldComputations();
+        var cells = CellsFor(e);
+        try
+        {
+            NotifyBindings(e, cells);
+        }
+        finally
+        {
+            NotifyComputations(e, cells is null ? e.Range : cells.CurrentRange(this));
+        }
     }
 
     private void EndUpdate()
     {
         updateDepth--;
-
         RunComputations();
-        if ((updateDepth == 0) && pendingReset)
-        {
-            pendingReset = false;
-            Changed?.Invoke(this, new SheetChangedEventArgs(SheetChangeKind.Reset));
-        }
     }
 
     private void Reindex()

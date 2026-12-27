@@ -447,7 +447,8 @@ public sealed class SheetStructureTests
         var column = sheet.Columns[1];
         var rules = sheet.Rules.ToArray();
 
-        var cells = sheet.TakeColumns(1, 1, [], []);
+        var cells = new Dictionary<SheetRow, CellData?[]>();
+        sheet.TakeColumns(1, 1, [], [], cells);
 
         Assert.Equal(2, sheet.ColumnCount);
         Assert.Equal("c", sheet.GetValue(0, 1));

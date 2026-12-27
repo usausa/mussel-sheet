@@ -126,17 +126,17 @@ public sealed class SheetComputation : IDisposable
         return joined;
     }
 
-    internal void RunPending()
+    internal Exception? RunPending()
     {
         if (disposed || running)
         {
-            return;
+            return null;
         }
 
         allMarked = false;
         if (dirty.Count == 0)
         {
-            return;
+            return null;
         }
 
         running = true;
@@ -144,18 +144,27 @@ public sealed class SheetComputation : IDisposable
         {
             var targets = dirty.Where(sheet.Contains).OrderBy(x => x.Index).ToArray();
             dirty.Clear();
-            sheet.HoldComputations(() =>
-            {
-                foreach (var row in targets)
-                {
-                    Calculate(row);
-                }
-            });
+            return sheet.RunRows(this, targets);
         }
         finally
         {
             dirty.Clear();
             running = false;
+        }
+    }
+
+    internal void Calculate(SheetRow row)
+    {
+        if (!sheet.Contains(column))
+        {
+            return;
+        }
+
+        var (r, c) = (row.Index, column.Index);
+        var value = Function(new CellComputeContext(sheet, new CellAddress(r, c), Observations, PerRow ? row : null));
+        if (!Equals(sheet.GetValue(r, c), value))
+        {
+            sheet.SetValue(r, c, value);
         }
     }
 
@@ -201,21 +210,6 @@ public sealed class SheetComputation : IDisposable
         foreach (var row in rows.Current(sheet))
         {
             dirty.Add(row);
-        }
-    }
-
-    private void Calculate(SheetRow row)
-    {
-        if (!sheet.Contains(column))
-        {
-            return;
-        }
-
-        var (r, c) = (row.Index, column.Index);
-        var value = Function(new CellComputeContext(sheet, new CellAddress(r, c), Observations, PerRow ? row : null));
-        if (!Equals(sheet.GetValue(r, c), value))
-        {
-            sheet.SetValue(r, c, value);
         }
     }
 }

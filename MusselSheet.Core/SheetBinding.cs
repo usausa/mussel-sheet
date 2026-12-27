@@ -65,6 +65,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
     public void Refresh()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        using var held = Sheet.HoldComputations();
         ShowCells(null);
         foreach (var list in lists.ToArray())
         {
@@ -216,6 +217,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
             return;
         }
 
+        using var held = Sheet.HoldComputations();
         ShowCells(e.PropertyName);
         foreach (var list in lists.ToArray())
         {

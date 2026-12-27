@@ -43,6 +43,23 @@ public sealed class ComputationTests : BunitContext
         Assert.Throws<ArgumentOutOfRangeException>(() => sheet.ComputeRows("A1:B2", ["A"], _ => null));
     }
 
+    [Theory]
+    [InlineData("A3")]
+    [InlineData("C1")]
+    public void AComputedCellOutsideTheSheetIsRefused(string target)
+    {
+        var sheet = new Sheet(2, 2);
+        var functions = new SheetFunctions();
+        functions.AddComputation("none", static _ => null);
+        var design = new SheetDesign { RowCount = 2, ColumnCount = 2, Computations = [new SheetComputationDesign { Target = target, Function = "none" }] };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => sheet.Compute(target, ["A1"], static _ => null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => sheet.ComputeRows(target, ["A1"], static _ => null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.FromDesign(design, functions));
+
+        Assert.Empty(sheet.Computations);
+    }
+
     [Fact]
     public void RowsAndTotalsAreComputedOnceForABatch()
     {

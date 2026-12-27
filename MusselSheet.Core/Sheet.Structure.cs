@@ -51,7 +51,7 @@ public sealed partial class Sheet
             return;
         }
 
-        TakeColumns(index, count, RangeTransform.Remove(settings.Rules, Axis.Column, index, count), RangeTransform.RemoveMerges(merges, Axis.Column, index, count));
+        TakeColumns(index, count, RangeTransform.Remove(settings.Rules, Axis.Column, index, count), RangeTransform.RemoveMerges(merges, Axis.Column, index, count), []);
     }
 
     internal SheetRow[] CreateRows(int count, int? height)
@@ -146,9 +146,8 @@ public sealed partial class Sheet
         Raise(new SheetChangedEventArgs(SheetChangeKind.ColumnsInserted, CellRange.Columns(index, index + count - 1), index, count) { InheritedFrom = inheritedFrom });
     }
 
-    internal Dictionary<SheetRow, CellData?[]> TakeColumns(int index, int count, IReadOnlyList<SettingsRule> rules, IReadOnlyList<CellRange> mergedRanges)
+    internal void TakeColumns(int index, int count, IReadOnlyList<SettingsRule> rules, IReadOnlyList<CellRange> mergedRanges, Dictionary<SheetRow, CellData?[]> removed)
     {
-        var removed = new Dictionary<SheetRow, CellData?[]>();
         columnList.RemoveRange(index, count);
         foreach (var row in rowList)
         {
@@ -169,7 +168,6 @@ public sealed partial class Sheet
         settings.Replace(rules);
         ReplaceMerges(mergedRanges);
         Raise(new SheetChangedEventArgs(SheetChangeKind.ColumnsDeleted, null, index, count));
-        return removed;
     }
 
     // Counted after the insertion: the row above, or the shifted old first row when inserting at the top
