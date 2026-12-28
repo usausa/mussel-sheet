@@ -1,5 +1,8 @@
 namespace MusselSheet;
 
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+
 using MusselSheet.Internal;
 
 public sealed class SheetComputation : IDisposable
@@ -14,13 +17,23 @@ public sealed class SheetComputation : IDisposable
 
     private readonly bool watchesOtherRows;
 
-    private bool running;
+    private HashSet<SheetRow>? unwritten;
+
+    private HashSet<SheetRow>? written;
+
+    private HashSet<SheetRow>? recovering;
+
+    private object? result;
+
+    private bool ran;
 
     private bool disposed;
 
     private bool allMarked;
 
-    internal SheetComputation(Sheet sheet, CellRange target, bool perRow, IReadOnlyList<Observation> observations, Func<CellComputeContext, object?> compute)
+    private bool allMarkedAgain;
+
+    internal SheetComputation(Sheet sheet, CellRange target, bool perRow, Observation[] observations, Func<CellComputeContext, object?> compute)
     {
         this.sheet = sheet;
         PerRow = perRow;
@@ -38,13 +51,52 @@ public sealed class SheetComputation : IDisposable
 
     internal bool PerRow { get; }
 
-    internal IReadOnlyList<Observation> Observations { get; }
+    internal Observation[] Observations { get; }
+
+    internal bool IsPending => (!ran && (dirty.Count > 0)) || HasUnwritten;
+
+    [MemberNotNullWhen(true, nameof(unwritten))]
+    private bool HasUnwritten => unwritten is { Count: > 0 };
 
     public void Refresh()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         MarkAll();
         sheet.RunComputations();
+    }
+
+    internal bool Computes(SheetRow row, SheetColumn target) => ReferenceEquals(target, column) && rows.Contains(sheet, row);
+
+    internal void WriteLater(SheetRow row)
+    {
+        (unwritten ??= []).Add(row);
+        sheet.RunComputations();
+    }
+
+    internal bool Reads(CellRange range, CellRange? own)
+    {
+        var sharesRows = (own is { } current) && (range.Top <= current.Bottom) && (current.Top <= range.Bottom);
+        foreach (var observation in Observations)
+        {
+            if ((sharesRows || !observation.IsSameRow) && observation.Intersects(sheet, range))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal bool Awaits(CellAddress cell) => (cell.Column == column.Index) && (recovering?.Contains(sheet.Rows[cell.Row]) is true);
+
+    internal CellRange? CurrentRange()
+    {
+        if (!sheet.Contains(column))
+        {
+            return null;
+        }
+
+        return rows.Span(sheet) is { } span ? new CellRange(span.Top, column.Index, span.Bottom, column.Index) : null;
     }
 
     // Null when the target cells were deleted
@@ -70,18 +122,37 @@ public sealed class SheetComputation : IDisposable
             return;
         }
 
+        var failure = HasUnwritten ? sheet.RunWaiting() : null;
         disposed = true;
         sheet.Uncompute(this);
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
     }
 
-    // Ignores changes made while it runs, which also stops computation loops
-    internal CellRange? OnSheetChanged(SheetChangedEventArgs e, CellRange? values)
+    // One that has run is marked for the next round, except by the results of the others, which stops computation loops
+    internal CellRange? OnSheetChanged(SheetChangedEventArgs e, CellRange? values, bool isResult)
     {
-        if (disposed || running)
+        if (disposed || (ran && isResult))
         {
             return null;
         }
 
+        if (!ran)
+        {
+            return Follow(e, values);
+        }
+
+        allMarked = allMarkedAgain;
+        var joined = Follow(e, values);
+        allMarkedAgain = allMarked;
+        allMarked = true;
+        return joined;
+    }
+
+    private CellRange? Follow(SheetChangedEventArgs e, CellRange? values)
+    {
         CellRange? joined = null;
         switch (e.Kind)
         {
@@ -126,46 +197,92 @@ public sealed class SheetComputation : IDisposable
         return joined;
     }
 
-    internal Exception? RunPending()
+    internal SheetRow[] TakePending()
     {
-        if (disposed || running)
+        if (ran)
         {
-            return null;
+            return [];
         }
 
-        allMarked = false;
-        if (dirty.Count == 0)
+        ran = true;
+        allMarked = true;
+        var targets = dirty.Where(sheet.Contains).OrderBy(static x => x.Index).ToArray();
+        dirty.Clear();
+        foreach (var row in targets)
         {
-            return null;
+            if (sheet.Contains(column) && sheet.IsFailed(row.Index, column.Index))
+            {
+                (recovering ??= []).Add(row);
+            }
         }
 
-        running = true;
-        try
+        return targets;
+    }
+
+    // True when it runs again in the next round
+    internal bool EndRun(bool last)
+    {
+        if (last)
         {
-            var targets = dirty.Where(sheet.Contains).OrderBy(x => x.Index).ToArray();
             dirty.Clear();
-            return sheet.RunRows(this, targets);
         }
-        finally
-        {
-            dirty.Clear();
-            running = false;
-        }
+
+        allMarked = allMarkedAgain && !last;
+        allMarkedAgain = false;
+        written = null;
+        ran = false;
+        return dirty.Count > 0;
     }
 
     internal void Calculate(SheetRow row)
     {
-        if (!sheet.Contains(column))
+        if (!sheet.Contains(row) || !sheet.Contains(column))
         {
             return;
         }
 
+        recovering?.Remove(row);
         var (r, c) = (row.Index, column.Index);
-        var value = Function(new CellComputeContext(sheet, new CellAddress(r, c), Observations, PerRow ? row : null));
-        if (!Equals(sheet.GetValue(r, c), value))
+        var context = new CellComputeContext(sheet, new CellAddress(r, c), this, PerRow ? row : null);
+        var thrown = AppCall.Catch((Computation: this, Context: context), static x => x.Computation.result = x.Computation.Function(x.Context));
+        if ((thrown is not null) && ReferenceEquals(thrown, context.Unobserved))
         {
-            sheet.SetValue(r, c, value);
+            ExceptionDispatchInfo.Throw(thrown);
         }
+
+        if (context.ReadsFailed || (thrown is not null))
+        {
+            sheet.SetComputeFailed(row, column, context.ReadsFailed ? null : thrown);
+        }
+        else
+        {
+            sheet.SetComputed(row, column, result);
+        }
+    }
+
+    internal Exception? WriteBack()
+    {
+        Exception? failure = null;
+        while (HasUnwritten)
+        {
+            written ??= [];
+            var targets = unwritten.Where(written.Add).ToArray();
+            unwritten.Clear();
+            if (Write(targets) is not { } thrown)
+            {
+                continue;
+            }
+
+            failure ??= thrown;
+            foreach (var row in targets)
+            {
+                Write([row]);
+            }
+        }
+
+        return failure;
+
+        Exception? Write(SheetRow[] targets) => AppCall.Catch((Computation: this, Targets: targets), static x => x.Computation.sheet.WriteComputed(x.Targets, x.Computation.column));
     }
 
     private void MarkChanged(CellRange range)

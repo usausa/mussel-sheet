@@ -64,7 +64,7 @@ public sealed partial class MusselSheetView
 
                 var snapshot = redo ? change.After : change.Before;
                 var old = Sheet.GetValue(row, column);
-                Sheet.SetInput(row, column, snapshot.Value, snapshot.Input, snapshot.Error);
+                Sheet.SetInput(row, column, snapshot.Value, snapshot.Input, snapshot.Error, snapshot.Failed);
                 applied.Add(change);
                 await HandleAsync(CellCommitted, new CellCommittedEventArgs(Sheet, new CellAddress(change.Row.Index, change.Column.Index), old, snapshot.Value, snapshot.Error, reason)).ConfigureAwait(true);
             }

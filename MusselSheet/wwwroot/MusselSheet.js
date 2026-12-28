@@ -26,6 +26,7 @@ const DEFAULT_OPTIONS = {
     minColumnWidth: 24,
     minRowHeight: 16,
     allowFill: true,
+    fillDirection: 'both',
     autoComplete: true,
     frozenRows: 0,
     frozenColumns: 0,
@@ -1465,13 +1466,13 @@ export function selectionPieces(range, frozenRows, frozenCols) {
     return pieces;
 }
 
-export function fillTarget(source, at) {
+export function fillTarget(source, at, direction) {
     const down = at.r - source.bottom;
     const up = source.top - at.r;
     const right = at.c - source.right;
     const left = source.left - at.c;
-    const rows = Math.max(down, up, 0);
-    const cols = Math.max(right, left, 0);
+    const rows = direction === 'horizontal' ? 0 : Math.max(down, up, 0);
+    const cols = direction === 'vertical' ? 0 : Math.max(right, left, 0);
     if (rows === 0 && cols === 0) {
         return null;
     }
@@ -5639,7 +5640,7 @@ class SheetController {
 
         const at = this.cellAt(x, y);
         if (mode === 'fill') {
-            const target = fillTarget(this.drag.source, at);
+            const target = fillTarget(this.drag.source, at, this.opts.fillDirection);
             if (!sameRange(target, this.drag.target)) {
                 this.drag.target = target;
                 this.placeFillRange(target);
@@ -5821,7 +5822,7 @@ class SheetController {
 
     onDoubleClick(e) {
         if (e.target === this.handle) {
-            if (this.state === READY) {
+            if (this.state === READY && this.opts.fillDirection !== 'horizontal') {
                 const source = this.fillSource();
                 const active = { r: this.row, c: this.col };
                 this.clearCopy();

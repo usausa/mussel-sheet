@@ -21,6 +21,7 @@ internal sealed record ScriptOptionsData(
     int MinColumnWidth,
     int MinRowHeight,
     bool AllowFill,
+    string FillDirection,
     bool AutoComplete,
     int FrozenRows,
     int FrozenColumns,

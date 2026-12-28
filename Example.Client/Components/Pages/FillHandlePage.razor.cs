@@ -12,6 +12,8 @@ public sealed partial class FillHandlePage
 
     private bool fillHandleEnabled = true;
 
+    private SheetFillDirection fillDirection = SheetFillDirection.Both;
+
     private static Sheet CreateSheet()
     {
         const int rows = 12;

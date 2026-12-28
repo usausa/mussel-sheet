@@ -1,5 +1,7 @@
 namespace MusselSheet;
 
+using System.Globalization;
+
 using MusselSheet.Internal;
 
 public sealed partial class Sheet
@@ -24,7 +26,11 @@ public sealed partial class Sheet
         Raise(new SheetChangedEventArgs(SheetChangeKind.Values, CellRange.Cell(row, column)));
     }
 
-    public string? GetError(int row, int column) => rowList[row].Cells[column]?.Error;
+    public string? GetError(int row, int column)
+    {
+        var data = rowList[row].Cells[column];
+        return data is { Failed: true, Error: null } ? EffectiveOptions.TextsFor(CultureInfo.CurrentUICulture).ComputeFailed : data?.Error;
+    }
 
     public void SetError(int row, int column, string? message)
     {
@@ -189,11 +195,11 @@ public sealed partial class Sheet
     internal CellSnapshot GetSnapshot(int row, int column)
     {
         var data = rowList[row].Cells[column];
-        return data is null ? default : new CellSnapshot(data.Value, data.Input, data.Error);
+        return data is null ? default : new CellSnapshot(data.Value, data.Input, data.Error, data.Failed);
     }
 
     // A user action: the first time a cell changes, its previous value is remembered as the original (change mark)
-    internal void SetInput(int row, int column, object? value, string? input, string? error = null)
+    internal void SetInput(int row, int column, object? value, string? input, string? error = null, bool failed = false)
     {
         var cells = rowList[row].Cells;
         if (cells[column] is not { HasOriginal: true })
@@ -203,9 +209,11 @@ public sealed partial class Sheet
             data.HasOriginal = true;
         }
 
-        Store(row, column, value, input, error);
+        Store(row, column, value, input, error, failed);
         Raise(new SheetChangedEventArgs(SheetChangeKind.Values, CellRange.Cell(row, column)));
     }
+
+    internal bool IsFailed(int row, int column) => rowList[row].Cells[column] is { Failed: true };
 
     private void ClearInputTexts()
     {
@@ -230,12 +238,12 @@ public sealed partial class Sheet
     }
 
     // The change mark is cleared as soon as the value equals the original, including when the app set it
-    private void Store(int row, int column, object? value, string? input, string? error)
+    private void Store(int row, int column, object? value, string? input, string? error, bool failed = false)
     {
         var sheetRow = rowList[row];
         sheetRow.ContentVersion++;
         var data = sheetRow.Cells[column];
-        if ((data is null) && (value is null) && (input is null) && (error is null))
+        if ((data is null) && (value is null) && (input is null) && (error is null) && !failed)
         {
             return;
         }
@@ -244,6 +252,7 @@ public sealed partial class Sheet
         data.Value = value;
         data.Input = input;
         data.Error = error;
+        data.Failed = failed;
         if (data.HasOriginal && Equals(data.Original, value))
         {
             data.HasOriginal = false;

@@ -187,6 +187,9 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     public bool FillHandleEnabled { get; set; } = true;
 
     [Parameter]
+    public SheetFillDirection FillDirection { get; set; } = SheetFillDirection.Both;
+
+    [Parameter]
     public bool AutoCompleteEnabled { get; set; } = true;
 
     [Parameter]
@@ -585,6 +588,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
         AllowResizeColumns = defaults.AllowResizeColumns ?? AllowResizeColumns;
         AllowResizeRows = defaults.AllowResizeRows ?? AllowResizeRows;
         FillHandleEnabled = defaults.FillHandleEnabled ?? FillHandleEnabled;
+        FillDirection = defaults.FillDirection ?? FillDirection;
         AutoCompleteEnabled = defaults.AutoCompleteEnabled ?? AutoCompleteEnabled;
     }
 

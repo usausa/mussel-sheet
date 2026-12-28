@@ -1,5 +1,7 @@
 namespace MusselSheet;
 
+using MusselSheet.Internal;
+
 public sealed class SettingsResolutionTests
 {
     [Fact]
@@ -245,6 +247,96 @@ public sealed class SettingsResolutionTests
         sheet.Configure(CellRange.Columns(0, 1), c => c.Kind = CellKind.Number);
 
         Assert.Same(sheet.GetSettings(0, 0), sheet.GetSettings(2, 1));
+    }
+
+    [Fact]
+    public void CellsAreResolvedTheSameInAnyOrderBetweenChanges()
+    {
+        const int size = 6;
+        uint[] state = [28];
+        for (var round = 0; round < 60; round++)
+        {
+            var sheet = new Sheet(size, size);
+            var row = 0;
+            for (var step = 0; step < 40; step++)
+            {
+                var number = (round * 100) + step;
+                switch (Next(6))
+                {
+                    case 0:
+                        sheet.Configure(NextRange(), c => c.Style.FontSize = number);
+                        break;
+                    case 1:
+                        sheet.Configure(NextRange(), c => c.Style.Borders = NextBorders(number));
+                        break;
+                    case 2:
+                        sheet.InsertRows(Next(sheet.RowCount), 1);
+                        sheet.DeleteRows(Next(sheet.RowCount), 1);
+                        break;
+                }
+
+                row = Next(3) == 0 ? Next(size) : row;
+                var column = Next(size);
+                Assert.Equal(sheet.Rules.LastOrDefault(x => x.Range.Contains(row, column) && (x.Settings.Style.FontSize is not null))?.Settings.Style.FontSize, sheet.GetSettings(row, column).Style.FontSize);
+                Assert.Equal(EdgesOf(sheet, row, column), sheet.GetEdges(row, column));
+            }
+        }
+
+        int Next(int count)
+        {
+            state[0] = unchecked((state[0] * 1103515245u) + 12345u);
+            return (int)((state[0] >> 16) % (uint)count);
+        }
+
+        CellRange NextRange()
+        {
+            var (top, left) = (Next(size), Next(size));
+            return Next(5) switch
+            {
+                0 => CellRange.Columns(left, left),
+                1 => CellRange.Rows(top, top),
+                _ => new CellRange(top, left, top + Next(size - top), left + Next(size - left))
+            };
+        }
+
+        CellBorders NextBorders(int number)
+        {
+            var line = new CellBorder(BorderLineStyle.Thin, $"#{number:x6}");
+            var borders = new CellBorders();
+            switch (Next(4))
+            {
+                case 0:
+                    borders.Top = line;
+                    break;
+                case 1:
+                    borders.Right = line;
+                    break;
+                case 2:
+                    borders.Bottom = line;
+                    break;
+                default:
+                    borders.Left = line;
+                    break;
+            }
+
+            return borders;
+        }
+    }
+
+    private static CellEdges EdgesOf(Sheet sheet, int row, int column)
+    {
+        CellBorder? right = null;
+        CellBorder? bottom = null;
+        foreach (var (range, settings) in sheet.Rules)
+        {
+            var borders = settings.Style.Borders;
+            right = (range.Contains(row, column) ? borders.Right : null) ?? right;
+            bottom = (range.Contains(row, column) ? borders.Bottom : null) ?? bottom;
+            right = ((column + 1 < sheet.ColumnCount) && range.Contains(row, column + 1) ? borders.Left : null) ?? right;
+            bottom = ((row + 1 < sheet.RowCount) && range.Contains(row + 1, column) ? borders.Top : null) ?? bottom;
+        }
+
+        return new CellEdges(right, bottom);
     }
 
     private static string? RejectLongText(CellValidationContext context) => context.Text.Length > 3 ? "4文字以上は入力できません" : null;

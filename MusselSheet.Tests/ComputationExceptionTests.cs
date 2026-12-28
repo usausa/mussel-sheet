@@ -14,11 +14,11 @@ public sealed class ComputationExceptionTests : BunitContext
     {
         var sheet = new Sheet(5, 4);
         sheet.SetValues(0, 0, [[10m, 2m], [10m, 2m], [10m, 2m], [10m, 2m]]);
-        using var ratios = sheet.ComputeRows("C1:C4", ["A", "B"], static x => x.Get<decimal>("A") / x.Get<decimal>("B"));
+        using var ratios = sheet.ComputeRows("C1:C4", ["A", "B"], static x => x.Get<decimal>("A") / (x.Get<decimal>("B") is var divisor and not 0m ? divisor : x.Get<decimal>("Z")));
         using var total = sheet.Compute("C5", ["C1:C4"], static x => x.Values("C1:C4").OfType<decimal>().Sum());
         using var doubled = sheet.Compute("D1", ["A4"], static x => x.Get<decimal>("A4") * 2);
 
-        Assert.Throws<DivideByZeroException>(() =>
+        Assert.Throws<ArgumentException>(() =>
         {
             using (sheet.BeginUpdate())
             {
@@ -49,11 +49,11 @@ public sealed class ComputationExceptionTests : BunitContext
         using var later = sheet.Compute("D1", ["A1"], Compute);
         cells.AddRange(failing.Split(','));
 
-        var thrown = Assert.Throws<InvalidOperationException>(() => sheet.SetValues(0, 0, [["a"], ["b"], ["c"]]));
+        var thrown = Assert.Throws<ArgumentException>(() => sheet.SetValues(0, 0, [["a"], ["b"], ["c"]]));
 
-        Assert.Equal(expected, thrown.Message);
+        Assert.StartsWith($"'not {expected}'", thrown.Message, StringComparison.Ordinal);
 
-        object? Compute(CellComputeContext x) => cells.Contains(x.Address.ToString()) ? throw new InvalidOperationException(x.Address.ToString()) : ++calls;
+        object? Compute(CellComputeContext x) => cells.Contains(x.Address.ToString()) ? x.Get<string>($"not {x.Address}") : ++calls;
     }
 
     [Fact]
@@ -63,8 +63,8 @@ public sealed class ComputationExceptionTests : BunitContext
         var changes = new List<string>();
         sheet.Changed += (_, e) => changes.Add($"{e.Kind} {e.Range}");
 
-        Assert.Throws<DivideByZeroException>(() => sheet.SetValue(0, 1, 0m));
-        Assert.Throws<DivideByZeroException>(() =>
+        Assert.Throws<ArgumentException>(() => sheet.SetValue(0, 1, 0m));
+        Assert.Throws<ArgumentException>(() =>
         {
             using (sheet.BeginUpdate())
             {
@@ -80,7 +80,7 @@ public sealed class ComputationExceptionTests : BunitContext
     {
         var sheet = new Sheet(2, 3);
 
-        Assert.Throws<DivideByZeroException>(() => sheet.Compute("C1", ["A1", "B1"], static x => x.Get<decimal>("A1") / x.Get<decimal>("B1")));
+        Assert.Throws<ArgumentException>(() => sheet.Compute("C1", ["A1"], static x => x.Get<decimal>("A1") / x.Get<decimal>("B1")));
         sheet.SetValue(0, 0, 10m);
 
         Assert.Empty(sheet.Computations);
@@ -109,9 +109,9 @@ public sealed class ComputationExceptionTests : BunitContext
     {
         var sheet = new Sheet(1, 3);
         using var binding = sheet.Bind(new Pair()).Cell("A1", static x => x.Quantity).Cell("B1", static x => x.Boxes);
-        using var computation = sheet.Compute("C1", ["B1"], static x => 1m / x.Get<decimal>("B1"));
+        using var computation = sheet.Compute("C1", ["B1"], static x => x.Get<decimal>("B1") == 0m ? x.Get<decimal>("Z1") : 1m);
 
-        Assert.Throws<DivideByZeroException>(() => sheet.SetValue(0, 0, 0m));
+        Assert.Throws<ArgumentException>(() => sheet.SetValue(0, 0, 0m));
 
         Assert.Equal((0m, 0m), (sheet.GetValue(0, 0), sheet.GetValue(0, 1)));
         Assert.Null(sheet.GetError(0, 0));
@@ -123,7 +123,7 @@ public sealed class ComputationExceptionTests : BunitContext
         var sheet = RatioSheet();
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
 
-        await Assert.ThrowsAsync<DivideByZeroException>(() => cut.InvokeAsync(() => cut.Instance.CommitAsync(0, 1, "0", false)));
+        await Assert.ThrowsAsync<ArgumentException>(() => cut.InvokeAsync(() => cut.Instance.CommitAsync(0, 1, "0", false)));
         var drawn = cut.Find(".mussel-sheet-row[data-r='0'] .mussel-sheet-cell[data-c='1']").TextContent.Trim();
         await cut.InvokeAsync(cut.Instance.UndoAsync);
 
@@ -141,7 +141,7 @@ public sealed class ComputationExceptionTests : BunitContext
         var sheet = SizedSheet();
         var cut = RenderEditable(sheet);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync(action, 1, 1, 1, 1, 1, 1)));
+        await Assert.ThrowsAsync<ArgumentException>(() => cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync(action, 1, 1, 1, 1, 1, 1)));
         var changed = (sheet.RowCount, sheet.ColumnCount);
         await cut.InvokeAsync(cut.Instance.UndoAsync);
 
@@ -158,7 +158,7 @@ public sealed class ComputationExceptionTests : BunitContext
         var sheet = SizedSheet();
         var cut = RenderEditable(sheet);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(async () =>
+        await Assert.ThrowsAsync<ArgumentException>(() => cut.InvokeAsync(async () =>
         {
             if (paste)
             {
@@ -207,7 +207,7 @@ public sealed class ComputationExceptionTests : BunitContext
         var sheet = new Sheet(1, 3);
         sheet.Range("A1:C1").Configure(static c => c.Kind = CellKind.Number);
         sheet.SetValues(0, 0, [[10m, 2m]]);
-        sheet.Compute("C1", ["A1", "B1"], static x => x.Get<decimal>("A1") / x.Get<decimal>("B1"));
+        sheet.Compute("C1", ["A1", "B1"], static x => x.Get<decimal>("A1") / (x.Get<decimal>("B1") is var divisor and not 0m ? divisor : x.Get<decimal>("Z1")));
         return sheet;
     }
 
@@ -216,7 +216,7 @@ public sealed class ComputationExceptionTests : BunitContext
     {
         var sheet = new Sheet(3, 3);
         sheet.SetValues(0, 0, [["a", "b"], ["c", "d"]]);
-        sheet.Compute("C3", ["A1"], static x => (x.Sheet.RowCount == 3) && (x.Sheet.ColumnCount == 3) ? null : throw new InvalidOperationException("Size"));
+        sheet.Compute("C3", ["A1"], static x => (x.Sheet.RowCount == 3) && (x.Sheet.ColumnCount == 3) ? null : x.Get<string>("Z1"));
         return sheet;
     }
 

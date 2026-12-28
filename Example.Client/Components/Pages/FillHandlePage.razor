@@ -4,10 +4,19 @@
     <Description>Drag or double-click the corner of the selection, and hold Ctrl as a drag ends to swap copy and series. Column G goes on with the days through <code>Values</code> of <code>Filling</code>.</Description>
     <Controls>
         <MudCheckBox @bind-Value="fillHandleEnabled" Label="FillHandleEnabled" Size="Size.Small" Color="Color.Primary" Dense="true" />
+        <div style="width: 170px">
+            <MudSelect T="SheetFillDirection" @bind-Value="fillDirection" Label="FillDirection" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                @foreach (var value in Enum.GetValues<SheetFillDirection>())
+                {
+                    <MudSelectItem T="SheetFillDirection" Value="value" />
+                }
+            </MudSelect>
+        </div>
     </Controls>
     <ChildContent>
         <MusselSheetView Sheet="sheet"
                          FillHandleEnabled="fillHandleEnabled"
+                         FillDirection="fillDirection"
                          Filling="OnFilling"
                          CellCommitted="log.CellCommitted"
                          ActiveCellChanged="log.ActiveCellChanged"

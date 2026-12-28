@@ -2057,6 +2057,39 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell(2, 1)).ToHaveTextAsync("4");
     }
 
+    [Theory]
+    [InlineData("both", "3,1 1,3", 1)]
+    [InlineData("vertical", "3,1 2,1", 1)]
+    [InlineData("horizontal", "1,2 1,3", 0)]
+    public async Task TheFillHandleGoesOnlyInTheAllowedDirection(string direction, string expected, int doubleClicks)
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(8, ["text", "text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            direction => {
+                const { root, controller, callsOf } = window.script;
+                controller.setOptions({ fillDirection: direction });
+                controller.select({ r: 1, c: 1 }, { r: 1, c: 1 });
+                const box = controller.content.getBoundingClientRect();
+                const at = (r, c) => ({ clientX: box.left + 40 + c * 100 + 50, clientY: box.top + 24 + r * 24 + 12 });
+                const targets = [[3, 2], [2, 3]].map(([r, c]) => {
+                    controller.handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+                    window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, ...at(r, c) }));
+                    const target = controller.drag.target;
+                    controller.endDrag();
+                    return `${target.bottom},${target.right}`;
+                });
+                controller.handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+                return `${targets.join(' ')}|${callsOf('AutoFillDownAsync').length}`;
+            }
+            """,
+            direction);
+
+        Assert.Equal($"{expected}|{doubleClicks}", result);
+    }
+
     [Fact]
     public async Task AFillDragKeepsTheCellsThatAreLeftAndEndsWithTheSheet()
     {
@@ -4492,6 +4525,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var sample = await OpenAsync(path, "server");
         var amounts = path == "input-assist";
         var amountColumn = amounts ? column : column + 2;
+        var failures = path is "computed-cells" or "japanese-form" or "save-and-load" ? 1 : 0;
 
         await sample.Cell(row, column).ClickAsync();
         await sample.DispatchClipboardAsync("paste", amounts ? $"{largest}\r\n{largest}" : $"{largest}\t1\r\n{largest}\t1");
@@ -4499,6 +4533,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         if (totalRow >= 0)
         {
             await Expect(sample.Cell(totalRow, amountColumn)).ToHaveTextAsync(String.Empty);
+            await Expect(FailedCell(totalRow)).ToHaveCountAsync(failures);
         }
 
         if (!amounts)
@@ -4507,9 +4542,18 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             await sample.DispatchClipboardAsync("paste", $"{largest}\t2");
             await Expect(sample.Cell(row, column + 1)).ToHaveTextAsync("2");
             await Expect(sample.Cell(row, amountColumn)).ToHaveTextAsync(String.Empty);
+            await Expect(FailedCell(row)).ToHaveCountAsync(failures);
+            await Expect(FailedCell(totalRow)).ToHaveCountAsync(failures);
+
+            await sample.Cell(row, column).ClickAsync();
+            await sample.DispatchClipboardAsync("paste", "3\t2\r\n1\t1");
+            await Expect(sample.Cell(row, amountColumn)).ToContainTextAsync("6");
+            await Expect(FailedCell(row)).ToHaveCountAsync(0);
         }
 
         await Expect(sample.Page.GetByText("An error occurred on this page.")).ToHaveCountAsync(0);
+
+        ILocator FailedCell(int r) => sample.Cell(r, amountColumn).And(sample.Page.Locator(".mussel-sheet-error[title='The value could not be calculated.'], .mussel-sheet-error[title='計算できませんでした']"));
     }
 
     [Fact]

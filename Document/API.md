@@ -27,6 +27,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu. `AllowInsertRows` also offers pasting into new rows |
 | `AllowResizeColumns`, `AllowResizeRows` | `bool` | `false` | Drags the edges of the headers to resize columns and rows, and a double-click on an edge fits the contents |
 | `FillHandleEnabled` | `bool` | `true` | Fill handle of the selection |
+| `FillDirection` | `SheetFillDirection` | `Both` | Directions of the fill handle: `Both`, `Vertical` or `Horizontal` |
 | `AutoCompleteEnabled` | `bool` | `true` | Completes the typed text of `AutoComplete` cells with the first candidate that starts with it |
 | `CommitMode` | `SheetCommitMode` | `Optimistic` | `Optimistic` moves without waiting for C#; `Wait` moves after C# accepted the value |
 | `ValidationMode` | `SheetValidationMode` | `Stay` | On a validation error: `Stay` in the cell, `Revert`, or `AcceptAndMark` |
@@ -90,7 +91,7 @@ The model of the sheet. Rows and columns are numbered from 0; addresses use the 
 | `IsChanged`, `GetOriginalValue`, `GetChangedCells()`, `AcceptChanges()` | Cells the user changed |
 | `Changed`, `BeginUpdate()` | Change notification with `Kind` (`SheetChangeKind`), `Range`, `Index` and `Count`, and grouping changes into one |
 | `Bind(source)` | Binds cells to an object; see Binding |
-| `Compute`, `ComputeRows` | Computed cells; see Computed cells |
+| `Compute`, `ComputeRows`, `ComputeFailed` | Computed cells; see Computed cells |
 | `ToDesign`, `FromDesign` | Saves and loads the design; see Design |
 
 `SheetRange` has `Configure`, `GetValues`, `SetValues`, `ClearContents`, `Merge`, `Unmerge` and `BorderAround`.  
@@ -177,7 +178,8 @@ sheet.Compute("D7", ["D4:D6"], static x => x.Values("D4:D6").OfType<decimal>().S
 ```
 
 The function runs after a watched cell changes, and reads cells by the address it was registered with, even after rows are inserted. The target cells become read-only.  
-An exception of the function reaches the caller after the other cells are computed, and the cell keeps its value.  
+When the function throws, the cell and the computed cells that read it become empty with an error mark until the values are right again. `Sheet.ComputeFailed` gives the `Address` and the `Exception`.  
+A result also goes to the property the cell is bound to, `null` or the default of the type (`0` for `decimal`) after a failure. Use `decimal?` to tell a failure from zero.  
 It receives `CellComputeContext`: `Sheet`, `Address`, `Get<T>(address)` and `Values(address)`. `SheetComputation` has `Refresh()` and `Dispose()`.  
 
 ## 💾 Design

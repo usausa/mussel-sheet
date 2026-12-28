@@ -1,5 +1,7 @@
 namespace MusselSheet;
 
+using System.Text.Json;
+
 using MusselSheet.Internal;
 
 public sealed class FillHandleTests : BunitContext
@@ -168,6 +170,39 @@ public sealed class FillHandleTests : BunitContext
         cut.Render(p => p.Add(x => x.FillHandleEnabled, false));
         await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(1, 0, 1, 0, 1, 0, 2, 0, false));
         Assert.Null(sheet.GetValue(2, 0));
+    }
+
+    [Theory]
+    [InlineData(null, "both", true, true)]
+    [InlineData(SheetFillDirection.Vertical, "vertical", true, false)]
+    [InlineData(SheetFillDirection.Horizontal, "horizontal", false, true)]
+    public async Task FillingFollowsTheAllowedDirection(SheetFillDirection? direction, string script, bool vertical, bool horizontal)
+    {
+        var sheet = new Sheet(3, 3);
+        sheet.SetValues(0, 0, [["a", "b"], [null, "c"]]);
+        var filling = 0;
+        var cut = Render<MusselSheetView>(p =>
+        {
+            p.Add(x => x.Sheet, sheet).Add(x => x.Filling, _ => filling++);
+            if (direction is { } given)
+            {
+                p.Add(x => x.FillDirection, given);
+            }
+        });
+
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 1, 0, 1, 0, 1, 0, 2, false));
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 2, 0, 2, 0, 2, 2, 2, false));
+        await cut.InvokeAsync(() => cut.Instance.AutoFillDownAsync(0, 0, 0, 0));
+
+        Assert.Equal(horizontal ? "b" : null, sheet.GetValue(0, 2));
+        Assert.Equal(horizontal && vertical ? "b" : null, sheet.GetValue(2, 2));
+        Assert.Equal(vertical ? "a" : null, sheet.GetValue(1, 0));
+        Assert.Equal((vertical ? 2 : 0) + (horizontal ? 1 : 0), filling);
+        Assert.Equal(script, ((JsonElement)Assert.Single(JSInterop.Invocations["attach"]).Arguments[2]!).GetProperty("fillDirection").GetString());
+
+        await cut.InvokeAsync(() => cut.Instance.FillDownAsync(0, 1, 2, 1));
+        await cut.InvokeAsync(() => cut.Instance.FillRightAsync(1, 1, 1, 2));
+        Assert.Equal(("b", "b"), (sheet.GetValue(2, 1), sheet.GetValue(1, 2)));
     }
 
     [Fact]

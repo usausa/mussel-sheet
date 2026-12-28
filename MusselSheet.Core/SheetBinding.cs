@@ -55,6 +55,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
         where TItem : class
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        using var held = Sheet.HoldComputations();
         var rows = new SheetRowsBinding<TItem>(sync, Source, range, BoundProperty.Of(list));
         columns(rows);
         rows.Attach();
@@ -81,6 +82,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
         }
 
         disposed = true;
+        sync.IsDetached = true;
         if (Source is INotifyPropertyChanged notifier)
         {
             notifier.PropertyChanged -= OnSourceChanged;
@@ -142,7 +144,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
                 {
                     if (IsCurrent(link) && targets.Contains(link.Row, link.Column) && sync.Write(Source, link.Property, link.Row, link.Column))
                     {
-                        sync.Show(Source, link.Property, link.Row.Index, link.Column.Index);
+                        sync.ShowWritten(Source, link.Property, link.Row.Index, link.Column.Index);
                     }
                 }
 

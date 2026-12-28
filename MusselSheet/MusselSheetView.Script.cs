@@ -113,6 +113,12 @@ public sealed partial class MusselSheetView
             SheetSkipReadOnlyMode.All => "all",
             _ => "enterTab"
         };
+        var fillDirection = FillDirection switch
+        {
+            SheetFillDirection.Vertical => "vertical",
+            SheetFillDirection.Horizontal => "horizontal",
+            _ => "both"
+        };
         var groupEnd = (MoveGroupEndMode ?? Sheet.MoveGroupEndMode) == SheetMoveGroupEndMode.NextGroup ? "next" : "cycle";
         var (readyKeys, editingKeys) = KeysOf(Options);
         return new ScriptOptionsData(
@@ -136,6 +142,7 @@ public sealed partial class MusselSheetView
             MinColumnWidth,
             MinRowHeight,
             FillHandleEnabled,
+            fillDirection,
             AutoCompleteEnabled,
             FrozenRowCount,
             FrozenColumnCount,

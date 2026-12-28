@@ -214,7 +214,7 @@ internal static class SheetDesigner
             return null;
         }
 
-        var observed = new List<SheetObservedDesign>(computation.Observations.Count);
+        var observed = new List<SheetObservedDesign>(computation.Observations.Length);
         foreach (var observation in computation.Observations)
         {
             if (observation.CurrentText(sheet) is not { } range)

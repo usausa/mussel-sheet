@@ -14,6 +14,10 @@ internal sealed class SettingsStore
 
     private readonly Dictionary<long, CellEdges> edgeCache = [];
 
+    private readonly RowRules rowRules = new();
+
+    private readonly RowRules edgeRules = new();
+
     public IReadOnlyList<SettingsRule> Rules => rules;
 
     public void Add(CellRange range, CellSettings settings)
@@ -44,11 +48,31 @@ internal sealed class SettingsStore
         }
 
         var builder = new SettingsBuilder();
-        foreach (var rule in rules)
+        if (rowRules.Row == row)
         {
-            if (rule.Range.Contains(row, column))
+            foreach (var number in rowRules.Numbers)
             {
-                builder.Apply(rule.Settings);
+                var rule = rules[number];
+                if ((rule.Range.Left <= column) && (column <= rule.Range.Right))
+                {
+                    builder.Apply(rule.Settings);
+                }
+            }
+        }
+        else
+        {
+            rowRules.Start(row, rules.Count);
+            for (var i = 0; i < rules.Count; i++)
+            {
+                var rule = rules[i];
+                if ((rule.Range.Top <= row) && (row <= rule.Range.Bottom))
+                {
+                    rowRules.Add(i);
+                    if ((rule.Range.Left <= column) && (column <= rule.Range.Right))
+                    {
+                        builder.Apply(rule.Settings);
+                    }
+                }
             }
         }
 
@@ -75,10 +99,24 @@ internal sealed class SettingsStore
             return cached;
         }
 
+        if (edgeRules.Row != row)
+        {
+            edgeRules.Start(row, rules.Count);
+            for (var i = 0; i < rules.Count; i++)
+            {
+                var (range, settings) = rules[i];
+                if ((range.Top <= row + 1) && (row <= range.Bottom) && (settings.Style.Borders is not { Top: null, Right: null, Bottom: null, Left: null }))
+                {
+                    edgeRules.Add(i);
+                }
+            }
+        }
+
         CellBorder? right = null;
         CellBorder? bottom = null;
-        foreach (var rule in rules)
+        foreach (var number in edgeRules.Numbers)
         {
+            var rule = rules[number];
             var borders = rule.Settings.Style.Borders;
             var range = rule.Range;
             if (range.Contains(row, column))
@@ -110,6 +148,34 @@ internal sealed class SettingsStore
         cache.Clear();
         interned.Clear();
         edgeCache.Clear();
+        rowRules.Clear();
+        edgeRules.Clear();
+    }
+
+    private sealed class RowRules
+    {
+        private int[] numbers = [];
+
+        private int count;
+
+        public int Row { get; private set; } = -1;
+
+        public ReadOnlySpan<int> Numbers => numbers.AsSpan(0, count);
+
+        public void Start(int row, int capacity)
+        {
+            if (numbers.Length < capacity)
+            {
+                numbers = new int[capacity];
+            }
+
+            Row = row;
+            count = 0;
+        }
+
+        public void Add(int number) => numbers[count++] = number;
+
+        public void Clear() => Row = -1;
     }
 }
 

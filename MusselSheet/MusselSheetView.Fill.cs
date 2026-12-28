@@ -117,7 +117,7 @@ public sealed partial class MusselSheetView
         }
 
         source = ClipToSheet(source);
-        if (FillTarget(source, ClipToSheet(whole), out var vertical) is not { } target)
+        if ((FillTarget(source, ClipToSheet(whole), out var vertical) is not { } target) || (FillDirection == (vertical ? SheetFillDirection.Horizontal : SheetFillDirection.Vertical)))
         {
             return new PasteResult(source.Top, source.Left, source.Bottom, source.Right, null);
         }

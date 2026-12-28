@@ -42,5 +42,7 @@ public sealed class MusselSheetDefaults
 
     public bool? FillHandleEnabled { get; set; }
 
+    public SheetFillDirection? FillDirection { get; set; }
+
     public bool? AutoCompleteEnabled { get; set; }
 }

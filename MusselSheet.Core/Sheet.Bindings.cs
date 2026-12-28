@@ -1,6 +1,7 @@
 namespace MusselSheet;
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 using MusselSheet.Internal;
@@ -8,6 +9,8 @@ using MusselSheet.Internal;
 public sealed partial class Sheet
 {
     private readonly List<ISheetBinding> bindings = [];
+
+    private readonly ConditionalWeakTable<SheetRow, Dictionary<SheetColumn, Refusal>> refusals = [];
 
     internal event EventHandler? Rebound;
 
@@ -96,6 +99,34 @@ public sealed partial class Sheet
     // The setters can insert or delete rows and columns, so the cells of the range are taken before any binding writes
     private ValueCells? CellsFor(SheetChangedEventArgs e) =>
         (e.Kind == SheetChangeKind.Values) && (e.Range is { } range) && bindings.Exists(static x => !x.IsApplying) ? CellsOf(range) : null;
+
+    internal void Refuse(SheetRow row, SheetColumn column, Refusal refusal)
+    {
+        refusals.GetOrCreateValue(row)[column] = refusal;
+        SetError(row.Index, column.Index, refusal.Message);
+    }
+
+    internal void Accept(SheetRow row, SheetColumn column, BoundProperty property, object? holder)
+    {
+        if (!refusals.TryGetValue(row, out var refused) || !refused.TryGetValue(column, out var refusal))
+        {
+            return;
+        }
+
+        if ((!ReferenceEquals(refusal.Property, property) && !refusal.Owner.IsDetached) || ((holder is not null) && ReferenceEquals(refusal.Keeper?.Target, holder)))
+        {
+            return;
+        }
+
+        refused.Remove(column);
+        if ((FindComputation(row.Index, column.Index) is not null) && String.Equals(row.Cells[column.Index]?.Error, refusal.Message, StringComparison.Ordinal))
+        {
+            SetError(row.Index, column.Index, null);
+        }
+    }
+
+    internal void WriteComputed(SheetRow[] rows, SheetColumn column) =>
+        NotifyBindings(new SheetChangedEventArgs(SheetChangeKind.Values), new ValueCells(rows, [column]));
 
     // Bindings are told right away, even inside BeginUpdate
     private void NotifyBindings(SheetChangedEventArgs e, ValueCells? cells)

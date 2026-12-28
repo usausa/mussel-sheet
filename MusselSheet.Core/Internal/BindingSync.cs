@@ -42,6 +42,8 @@ internal interface IRowsBinding
 
 internal readonly record struct BoundCell(object? Target, BoundProperty Property);
 
+internal sealed record Refusal(BindingSync Owner, BoundProperty Property, string Message, WeakReference? Keeper);
+
 internal sealed class ValueCells(SheetRow[] rows, SheetColumn[] columns)
 {
     public SheetRow[] Rows { get; } = rows;
@@ -89,6 +91,8 @@ internal sealed class BindingSync
 
     public Sheet Sheet { get; }
 
+    public bool IsDetached { get; set; }
+
     // True while the binding itself changes the sheet, so it can ignore the resulting change notifications
     public bool IsApplying => applying > 0;
 
@@ -115,7 +119,9 @@ internal sealed class BindingSync
             return false;
         }
 
-        var error = Equals(property.Get(target), value) ? null : AppCall.Catch((property, target, value), static x => x.property.Set(x.target, x.value))?.Message;
+        var held = Equals(property.Get(target), value);
+        var error = held ? null : AppCall.Catch((property, target, value), static x => x.property.Set(x.target, x.value))?.Message;
+        var kept = (error is not null) && Holds(target, property, value);
 
         // The setter can insert or delete rows and columns, so the cell is found again
         if (!IsCurrent(row, column))
@@ -125,15 +131,47 @@ internal sealed class BindingSync
 
         if (error is not null)
         {
-            Sheet.SetError(row.Index, column.Index, error);
+            if (!Sheet.IsFailed(row.Index, column.Index))
+            {
+                Sheet.Refuse(row, column, new Refusal(this, property, error, kept ? new WeakReference(target) : null));
+            }
+
             return false;
         }
 
+        Sheet.Accept(row, column, property, held ? target : null);
         return true;
     }
 
-    // Does nothing when the value is the same, which keeps the typed text and the error mark; a covered cell holds no value
+    private static bool Holds(object target, BoundProperty property, object? value)
+    {
+        var holds = false;
+        AppCall.Catch(() => holds = Equals(property.Get(target), value), static x => x());
+        return holds;
+    }
+
     public void Show(object target, BoundProperty property, int row, int column)
+    {
+        if (Sheet.FindComputation(row, column) is { } computation)
+        {
+            computation.WriteLater(Sheet.Rows[row]);
+        }
+        else
+        {
+            ShowValue(target, property, row, column);
+        }
+    }
+
+    public void ShowWritten(object target, BoundProperty property, int row, int column)
+    {
+        if (!Sheet.IsFailed(row, column))
+        {
+            ShowValue(target, property, row, column);
+        }
+    }
+
+    // Does nothing when the value is the same, which keeps the typed text and the error mark; a covered cell holds no value
+    private void ShowValue(object target, BoundProperty property, int row, int column)
     {
         var value = property.Get(target);
         if (!Sheet.IsCovered(row, column) && !property.IsSame(Sheet.GetValue(row, column), value))
@@ -146,7 +184,7 @@ internal sealed class BindingSync
 
     public void Clear(int row, int column)
     {
-        if (Sheet.GetValue(row, column) is not null)
+        if ((Sheet.GetValue(row, column) is not null) && (Sheet.FindComputation(row, column) is null))
         {
             Apply(() => Sheet.SetValue(row, column, null));
         }

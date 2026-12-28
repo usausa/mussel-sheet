@@ -18,6 +18,7 @@ public sealed class OptionsCustomizationTests : BunitContext
             o.Defaults.ShowGridLines = false;
             o.Defaults.UndoLimit = 10;
             o.Defaults.AutoCompleteEnabled = false;
+            o.Defaults.FillDirection = SheetFillDirection.Vertical;
             o.Defaults.AllowResizeColumns = true;
             o.Defaults.AllowResizeRows = true;
         });
@@ -27,6 +28,7 @@ public sealed class OptionsCustomizationTests : BunitContext
         Assert.False(plain.Instance.ShowGridLines);
         Assert.Equal(10, plain.Instance.UndoLimit);
         Assert.False(plain.Instance.AutoCompleteEnabled);
+        Assert.Equal(SheetFillDirection.Vertical, plain.Instance.FillDirection);
         Assert.True(plain.Instance.AllowResizeColumns);
         Assert.True(plain.Instance.AllowResizeRows);
         Assert.Equal(SheetValidationMode.Stay, plain.Instance.ValidationMode);

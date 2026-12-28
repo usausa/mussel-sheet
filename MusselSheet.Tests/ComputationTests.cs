@@ -2,6 +2,8 @@ namespace MusselSheet;
 
 using System.Collections.ObjectModel;
 
+using MusselSheet.Internal;
+
 public sealed class ComputationTests : BunitContext
 {
     public ComputationTests()
@@ -500,6 +502,514 @@ public sealed class ComputationTests : BunitContext
         Assert.Equal(100m, sheet.GetValue(1, 0));
         price.Refresh();
         Assert.Equal(110.0m, sheet.GetValue(1, 0));
+    }
+
+    [Fact]
+    public void ComputationsRunOnceAfterThoseTheyReadInAnyOrderOfRegistration()
+    {
+        (string Target, string[] Observed, Func<CellComputeContext, object?> Compute)[] computations =
+        [
+            ("B1", ["A1"], static x => x.Get<int>("A1") * 10),
+            ("C1", ["B1"], static x => x.Get<int>("B1") + 1),
+            ("D1", ["A1", "C1"], static x => x.Get<int>("A1") + x.Get<int>("C1")),
+            ("E1", ["B1", "D1"], static x => x.Get<int>("B1") + x.Get<int>("D1"))
+        ];
+        for (var order = 0; order < 256; order++)
+        {
+            int[] indexes = [order & 3, (order >> 2) & 3, (order >> 4) & 3, order >> 6];
+            if (indexes.Distinct().Count() < indexes.Length)
+            {
+                continue;
+            }
+
+            var sheet = new Sheet(1, 5);
+            sheet.SetValue(0, 0, 1);
+            var runs = new List<string>();
+            foreach (var index in indexes)
+            {
+                var (target, observed, compute) = computations[index];
+                sheet.Compute(target, observed, x =>
+                {
+                    runs.Add(target);
+                    return compute(x);
+                });
+            }
+
+            Assert.Equal([1, 10, 11, 12, 22], Enumerable.Range(0, 5).Select(x => sheet.GetValue(0, x)));
+
+            runs.Clear();
+            sheet.SetValue(0, 0, 2);
+
+            Assert.Equal([2, 20, 21, 23, 43], Enumerable.Range(0, 5).Select(x => sheet.GetValue(0, x)));
+            Assert.Equal(["B1", "C1", "D1", "E1"], runs);
+        }
+    }
+
+    [Fact]
+    public void AComputationAfterALoopWaitsForIt()
+    {
+        var sheet = new Sheet(1, 4);
+        var runs = new List<string>();
+        Add("D1", ["A1", "C1"], static x => x.Get<int>("A1") + x.Get<int>("C1"));
+        Add("C1", ["B1"], static x => x.Get<int>("B1") + 1);
+        Add("B1", ["A1", "C1"], static x => x.Get<int>("C1") < 0 ? 0 : x.Get<int>("A1") * 10);
+
+        runs.Clear();
+        sheet.SetValue(0, 0, 2);
+
+        Assert.Equal([2, 20, 21, 23], Enumerable.Range(0, 4).Select(x => sheet.GetValue(0, x)));
+        Assert.Equal(["B1", "C1", "D1"], runs);
+
+        void Add(string target, string[] observed, Func<CellComputeContext, object?> compute) => sheet.Compute(target, observed, x =>
+        {
+            runs.Add(target);
+            return compute(x);
+        });
+    }
+
+    [Fact]
+    public void TheOrderFollowsRowsThatComeBackToTheRanges()
+    {
+        var sheet = new Sheet(6, 5);
+        sheet.Compute("D1", ["B2:B3", "A1:A6"], static x => x.Values("B2:B3").OfType<int>().Sum());
+        sheet.ComputeRows("B2:B3", ["A", "E1"], static x => x.Get<int>("A") * 10);
+        sheet.Compute("C1", ["A1:A6"], static x => x.Values("A1:A6").Count);
+        sheet.Compute("C2", ["A1:A6"], static x => x.Values("A1:A6").Count);
+        sheet.DeleteRows(1, 2);
+        sheet.InsertRows(1, 2);
+
+        sheet.SetValue(1, 0, 3);
+
+        Assert.Equal(30, sheet.GetValue(1, 1));
+        Assert.Equal(30, sheet.GetValue(0, 3));
+    }
+
+    [Fact]
+    public void ManyComputationsRunWithoutGrowingTheStack()
+    {
+        const int count = 400;
+        object? last = null;
+        var thread = new Thread(
+            () =>
+            {
+                var sheet = new Sheet(count, 3);
+                using (sheet.BeginUpdate())
+                {
+                    for (var r = count; r >= 2; r--)
+                    {
+                        var (above, input) = ($"B{r - 1}", $"A{r}");
+                        sheet.Compute($"B{r}", [above, input], x => x.Get<int>(above) + x.Get<int>(input));
+                    }
+                }
+
+                sheet.SetValue(0, 1, 1);
+                sheet.InsertColumns(2, 1);
+                using (sheet.BeginUpdate())
+                {
+                    sheet.SetValue(0, 1, 5);
+                    sheet.SetValue(count - 1, 0, 2);
+                }
+
+                last = sheet.GetValue(count - 1, 1);
+            },
+            192 * 1024);
+
+        thread.Start();
+        thread.Join();
+
+        Assert.Equal(7, last);
+    }
+
+    [Fact]
+    public void AComputationThatRefreshesItselfRunsOnce()
+    {
+        var sheet = new Sheet(2, 2);
+        List<SheetComputation> self = [];
+        var runs = 0;
+        self.Add(sheet.ComputeRows("B1:B2", ["A"], x =>
+        {
+            runs++;
+            if (runs < 100)
+            {
+                self.ForEach(static c => c.Refresh());
+            }
+
+            return x.Get<int>("A");
+        }));
+
+        sheet.SetValue(0, 0, 1);
+
+        Assert.Equal(3, runs);
+
+        sheet.SetValue(1, 0, 2);
+
+        Assert.Equal(4, runs);
+        Assert.Equal([1, 2], [sheet.GetValue(0, 1), sheet.GetValue(1, 1)]);
+    }
+
+    [Fact]
+    public void ComputationsAddedAndDisposedWhileOthersRunAreFollowed()
+    {
+        var sheet = new Sheet(1, 5);
+        List<string> stopped = [];
+        sheet.Compute("B1", ["A1"], static x => x.Get<int>("A1") * 10);
+        var last = sheet.Compute("C1", ["A1", "B1"], x =>
+        {
+            stopped.Add(x.Address.ToString());
+            return x.Get<int>("B1");
+        });
+        stopped.Clear();
+        sheet.Changed += (_, e) =>
+        {
+            if ((e.Range?.Left == 1) && (last is not null))
+            {
+                last.Dispose();
+                last = null;
+                sheet.Compute("D1", ["A1", "E1"], static x => x.Get<int>("A1") + x.Get<int>("E1"));
+                sheet.Compute("E1", ["A1", "B1"], static x => x.Get<int>("A1") + x.Get<int>("B1"));
+            }
+        };
+
+        sheet.SetValue(0, 0, 1);
+
+        Assert.Empty(stopped);
+        Assert.Equal([11, 12], [sheet.GetValue(0, 4), sheet.GetValue(0, 3)]);
+
+        sheet.SetValue(0, 0, 2);
+
+        Assert.Empty(stopped);
+        Assert.Equal([22, 24], [sheet.GetValue(0, 4), sheet.GetValue(0, 3)]);
+    }
+
+    [Fact]
+    public void ADisposedComputationThatWaitsDoesNotRun()
+    {
+        var sheet = new Sheet(1, 5);
+        List<string> stopped = [];
+        sheet.Compute("B1", ["A1"], static x => x.Get<int>("A1") * 10);
+        var waiting = sheet.Compute("C1", ["A1", "B1"], x =>
+        {
+            stopped.Add(x.Address.ToString());
+            return x.Get<int>("B1");
+        });
+        sheet.Compute("D1", ["A1", "B1"], static x => x.Get<int>("B1") + 1);
+        sheet.Compute("E1", ["A1", "B1"], static x => x.Get<int>("B1") + 2);
+        stopped.Clear();
+        sheet.Changed += (_, _) => waiting.Dispose();
+
+        sheet.SetValue(0, 0, 1);
+
+        Assert.Empty(stopped);
+        Assert.Equal([11, 12], [sheet.GetValue(0, 3), sheet.GetValue(0, 4)]);
+    }
+
+    [Fact]
+    public void ADeletedTargetDoesNotChangeTheOrder()
+    {
+        var sheet = new Sheet(1, 6);
+        sheet.Compute("C1", ["A1", "B1"], static x => x.Get<int>("A1") + x.Get<int>("B1"));
+        sheet.Compute("E1", ["C1"], static x => x.Get<int>("C1"));
+        sheet.Compute("B1", ["A1", "F1"], static x => x.Get<int>("A1") * 10);
+        sheet.DeleteColumns(4, 1);
+
+        sheet.SetValue(0, 0, 2);
+
+        Assert.Equal(22, sheet.GetValue(0, 2));
+    }
+
+    [Fact]
+    public void TheOthersRunAfterTheLastColumnWithAComputationIsDeleted()
+    {
+        var sheet = new Sheet(2, 3);
+        sheet.ComputeRows("C1:C2", ["A"], static x => x.Get<int>("A"));
+        sheet.ComputeRows("B1:B2", ["A"], static x => x.Get<int>("A") * 10);
+        sheet.DeleteColumns(2, 1);
+
+        sheet.SetValue(1, 0, 3);
+        sheet.SetValue(0, 0, 2);
+
+        Assert.Equal([20, 30], [sheet.GetValue(0, 1), sheet.GetValue(1, 1)]);
+    }
+
+    [Fact]
+    public void DisposingInsideAnUpdateLeavesTheValueOfACellThatIsNotBound()
+    {
+        var sheet = new Sheet(1, 2);
+        sheet.SetValue(0, 0, 1);
+        var computation = sheet.Compute("B1", ["A1"], static x => x.Get<int>("A1"));
+
+        using (sheet.BeginUpdate())
+        {
+            sheet.SetValue(0, 0, 2);
+            computation.Dispose();
+        }
+
+        Assert.Equal(1, sheet.GetValue(0, 1));
+    }
+
+    [Fact]
+    public void ChangedRowsRunFromTheTopWithoutTheDeletedOnes()
+    {
+        var sheet = new Sheet(5, 2);
+        List<string> runs = [];
+        sheet.ComputeRows("B1:B5", ["A"], x =>
+        {
+            runs.Add(x.Address.ToString());
+            return x.Get<int?>("A");
+        });
+        runs.Clear();
+
+        using (sheet.BeginUpdate())
+        {
+            sheet.SetValue(4, 0, 5);
+            sheet.SetValue(1, 0, 2);
+            sheet.SetValue(0, 0, 1);
+            sheet.DeleteRows(1, 1);
+        }
+
+        Assert.Equal(["B1", "B4"], runs);
+        Assert.Equal([1, null, null, 5], Enumerable.Range(0, 4).Select(x => sheet.GetValue(x, 1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RowsDeletedWhileTheOthersRunAreSkipped(bool fails)
+    {
+        var sheet = new Sheet(8, 2);
+        sheet.SetValue(6, 1, "Note");
+        sheet.SetValue(7, 1, "Last");
+        sheet.ComputeRows("B2:B6", ["A1"], x => fails && (x.Address.Row > 1) ? throw new InvalidOperationException("Rows") : x.Get<int>("A1"));
+        var deleted = false;
+        sheet.Changed += (_, e) =>
+        {
+            if (!deleted && (e.Kind == SheetChangeKind.Values) && (e.Range?.Left == 1))
+            {
+                deleted = true;
+                sheet.DeleteRows(4, 2);
+            }
+        };
+
+        sheet.SetValue(0, 0, 3);
+
+        object?[] rows = fails ? [null, null] : [3, 3];
+        Assert.Equal([null, 3, .. rows, "Note", "Last"], Enumerable.Range(0, sheet.RowCount).Select(x => sheet.GetValue(x, 1)));
+        Assert.Null(sheet.GetError(5, 1));
+    }
+
+    [Fact]
+    public void TheLastRowsDeletedWhileTheOthersRunAreSkipped()
+    {
+        var sheet = new Sheet(3, 2);
+        sheet.ComputeRows("B1:B3", ["A1"], static x => x.Get<int>("A1"));
+        var deleted = false;
+        sheet.Changed += (_, e) =>
+        {
+            if (!deleted && (e.Kind == SheetChangeKind.Values) && (e.Range?.Left == 1))
+            {
+                deleted = true;
+                sheet.DeleteRows(2, 1);
+            }
+        };
+
+        sheet.SetValue(0, 0, 3);
+
+        Assert.Equal([3, 3], [sheet.GetValue(0, 1), sheet.GetValue(1, 1)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AComputationThatHasRunFollowsWhatAHandlerSets(bool asRange)
+    {
+        var sheet = new Sheet(3, 4);
+        var runs = 0;
+        sheet.Compute("D1", ["A1", "C1"], x =>
+        {
+            runs++;
+            return x.Get<decimal>("A1") + x.Get<decimal>("C1");
+        });
+        sheet.Compute("D2", ["D1"], static x => x.Get<decimal>("D1") * 2);
+        sheet.Compute("B1", ["A1"], static x => x.Get<decimal>("A1"));
+        sheet.Changed += (_, e) =>
+        {
+            if (e.Range is { Top: 0, Right: 1 })
+            {
+                var value = sheet.GetValue(0, 1);
+                if (asRange)
+                {
+                    sheet.SetValues(0, 1, [[value, value]]);
+                }
+                else
+                {
+                    sheet.SetValue(0, 2, value);
+                }
+            }
+        };
+        var before = runs;
+
+        sheet.SetValue(0, 0, 5m);
+
+        Assert.Equal((10m, 20m), (sheet.GetValue(0, 3), sheet.GetValue(1, 3)));
+        Assert.Equal(before + 2, runs);
+    }
+
+    [Fact]
+    public void ARowInsertedByAHandlerJoinsATotalThatHasRun()
+    {
+        var sheet = new Sheet(4, 3);
+        sheet.Compute("C4", ["A1:A3"], static x => x.Values("A1:A3").OfType<decimal>().Sum());
+        sheet.ComputeRows("C1:C3", ["A"], static x => x.Get<decimal>("A") * 2);
+        sheet.Compute("B1", ["A1"], static x => x.Get<decimal>("A1"));
+        var inserted = false;
+        sheet.Changed += (_, e) =>
+        {
+            if (!inserted && (e.Range is { Top: 0, Left: 1 }))
+            {
+                inserted = true;
+                sheet.InsertRows(1, 1);
+                sheet.SetValue(1, 0, 7m);
+            }
+        };
+
+        sheet.SetValue(0, 0, 100m);
+        var first = (sheet.GetValue(1, 2), sheet.GetValue(4, 2));
+        sheet.SetValue(1, 0, 8m);
+
+        Assert.Equal((14m, 107m), first);
+        Assert.Equal((16m, 108m), (sheet.GetValue(1, 2), sheet.GetValue(4, 2)));
+        Assert.True(sheet.GetSettings(1, 2).ReadOnly);
+    }
+
+    [Fact]
+    public void AHandlerThatChangesAWatchedCellEachTimeStopsAfterTenRounds()
+    {
+        var sheet = new Sheet(1, 4);
+        var runs = 0;
+        sheet.Compute("C1", ["A1", "B1"], x =>
+        {
+            runs++;
+            return x.Get<decimal>("A1") + x.Get<decimal>("B1");
+        });
+        sheet.Changed += (_, e) =>
+        {
+            if (e.Range is { Left: 2 })
+            {
+                sheet.SetValue(0, 1, (sheet.GetValue(0, 1) as decimal? ?? 0m) + 1m);
+            }
+        };
+        var before = runs;
+
+        sheet.SetValue(0, 0, 100m);
+        var first = (runs, sheet.GetValue(0, 2), sheet.GetValue(0, 1));
+        sheet.SetValue(0, 3, 1m);
+        var unrelated = runs;
+        sheet.SetValue(0, 0, 200m);
+
+        Assert.Equal((before + 10, 109m, 10m), first);
+        Assert.Equal(before + 10, unrelated);
+        Assert.Equal((before + 20, 219m, 20m), (runs, sheet.GetValue(0, 2), sheet.GetValue(0, 1)));
+    }
+
+    [Fact]
+    public void RowsInsertedForEachComputedValueStopAfterTenRounds()
+    {
+        var sheet = new Sheet(2, 2);
+        sheet.ComputeRows("B1:B2", ["A"], static x => x.Get<int>("A"));
+        sheet.Changed += (_, e) =>
+        {
+            if ((e.Kind == SheetChangeKind.Values) && (e.Range?.Left == 1) && (sheet.RowCount < 20))
+            {
+                sheet.InsertRows(1, 1);
+            }
+        };
+
+        sheet.SetValue(0, 0, 1);
+
+        Assert.Equal(12, sheet.RowCount);
+        Assert.Equal(1, sheet.GetValue(0, 1));
+    }
+
+    [Fact]
+    public void TheOrderHasEachComputationOnce()
+    {
+        var sheet = new Sheet(1, 4);
+        sheet.Compute("D1", ["C1"], static x => x.Get<int>("C1"));
+        sheet.Compute("C1", ["B1", "D1"], static x => x.Get<int>("B1"));
+        sheet.Compute("B1", ["A1"], static x => x.Get<int>("A1"));
+
+        Assert.Equal(["B1", "D1", "C1"], ComputationOrder.Sort(sheet.Computations).Select(static x => x.Target.ToString()));
+    }
+
+    [Theory]
+    [InlineData("C1", true)]
+    [InlineData("C1", false)]
+    [InlineData("C6", true)]
+    [InlineData("C6", false)]
+    public void ATotalInAColumnTheRowsReadRunsAfterThem(string target, bool totalFirst)
+    {
+        var sheet = new Sheet(6, 4);
+        var total = CellAddress.Parse(target);
+        sheet.SetValues(2, 2, [[1], [2]]);
+        if (totalFirst)
+        {
+            AddTotal();
+        }
+
+        sheet.ComputeRows("D3:D4", ["C", "A1"], static x => x.Get<int>("C") * x.Get<int>("A1"));
+        if (!totalFirst)
+        {
+            AddTotal();
+        }
+
+        sheet.SetValue(0, 0, 10);
+
+        Assert.Equal(300, sheet.GetValue(total.Row, total.Column));
+
+        void AddTotal() => sheet.Compute(target, ["D3:D4", "A1"], static x => x.Values("D3:D4").OfType<int>().Sum() * x.Get<int>("A1"));
+    }
+
+    [Fact]
+    public void ColumnsThatReadTheSameRowRunInTheirOrder()
+    {
+        var sheet = new Sheet(3, 4);
+        sheet.ComputeRows("D2:D3", ["C", "A1"], static x => x.Get<int>("C") + x.Get<int>("A1"));
+        sheet.ComputeRows("C1:C2", ["B", "A1"], static x => x.Get<int>("B") + x.Get<int>("A1"));
+
+        sheet.SetValue(0, 0, 10);
+
+        Assert.Equal([null, 20, 10], Enumerable.Range(0, 3).Select(x => sheet.GetValue(x, 3)));
+    }
+
+    [Fact]
+    public void ATotalBesideTheRowsKeepsTheOrderOfRegistration()
+    {
+        var sheet = new Sheet(5, 4);
+        sheet.SetValues(0, 2, [[1], [2]]);
+        sheet.ComputeRows("D:D", ["C", "A1"], static x => x.Get<int>("C") * x.Get<int>("A1"));
+        sheet.Compute("C5", ["D1:D4", "A1"], static x => x.Values("D1:D4").OfType<int>().Sum() + x.Get<int>("A1"));
+
+        sheet.SetValue(0, 0, 10);
+
+        Assert.Equal(40, sheet.GetValue(4, 2));
+    }
+
+    [Fact]
+    public void ManyLoopsAreOrderedBeforeThoseThatReadThem()
+    {
+        var sheet = new Sheet(1, 9);
+        Add("A1", "B1", "C1");
+        Add("B1", "F1");
+        Add("C1", "E1", "I1");
+        Add("D1", "C1", "B1");
+        Add("E1", "C1");
+        Add("F1", "D1");
+        Add("G1", "H1");
+        Add("H1", "G1", "A1");
+
+        Assert.Equal(["C1", "E1", "B1", "D1", "F1", "A1", "G1", "H1"], ComputationOrder.Sort(sheet.Computations).Select(static x => x.Target.ToString()));
+
+        void Add(string target, params string[] observed) => sheet.Compute(target, observed, static _ => null);
     }
 
     private static Sheet DetailSheet()

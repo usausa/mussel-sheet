@@ -1011,6 +1011,17 @@ test('the fill handle range reaches the cell it is dragged to', () => {
     assert.equal(fillTarget(source, { r: 3, c: 1 }), null);
 });
 
+test('the fill handle range follows the allowed direction', () => {
+    const source = { top: 2, left: 1, bottom: 3, right: 2 };
+    assert.deepEqual(fillTarget(source, { r: 4, c: 6 }, 'vertical'), { top: 2, left: 1, bottom: 4, right: 2 });
+    assert.deepEqual(fillTarget(source, { r: 1, c: 0 }, 'vertical'), { top: 1, left: 1, bottom: 3, right: 2 });
+    assert.equal(fillTarget(source, { r: 3, c: 6 }, 'vertical'), null);
+    assert.deepEqual(fillTarget(source, { r: 8, c: 3 }, 'horizontal'), { top: 2, left: 1, bottom: 3, right: 3 });
+    assert.deepEqual(fillTarget(source, { r: 0, c: 0 }, 'horizontal'), { top: 2, left: 0, bottom: 3, right: 2 });
+    assert.equal(fillTarget(source, { r: 8, c: 2 }, 'horizontal'), null);
+    assert.deepEqual(fillTarget(source, { r: 4, c: 6 }, 'both'), { top: 2, left: 1, bottom: 3, right: 6 });
+});
+
 test('a cell with a Corrector checks only the type', () => {
     const limited = rule('number', { maximum: '1000', required: true, corrects: true });
     assert.equal(error(limited, '2000'), null);

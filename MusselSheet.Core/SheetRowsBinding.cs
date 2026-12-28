@@ -143,11 +143,11 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
                 {
                     if (IsCurrent(link) && cells.Contains(link.Column) && sync.Write(item, link.Property, row, link.Column))
                     {
-                        ShowCell(row, link);
+                        ShowCell(row, link, true);
                     }
                 }
             }
-            else if (!sheet.IsComputing && columns.Exists(x => IsCurrent(x) && (sheet.GetValue(row.Index, x.Column.Index) is not null)))
+            else if (!sheet.IsComputing && columns.Exists(x => IsCurrent(x) && (sheet.GetValue(row.Index, x.Column.Index) is not null) && (cells.Contains(x.Column) || !IsComputed(row, x))))
             {
                 AddItemFor(row);
             }
@@ -542,7 +542,7 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
                 return;
             }
 
-            if (IsCurrent(link) && (sync.Sheet.GetValue(row.Index, link.Column.Index) is not null) && !sync.Write(item, link.Property, row, link.Column))
+            if (IsCurrent(link) && !IsComputed(row, link) && (sync.Sheet.GetValue(row.Index, link.Column.Index) is not null) && !sync.Write(item, link.Property, row, link.Column))
             {
                 (kept ??= []).Add(link);
             }
@@ -593,7 +593,7 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
     }
 
-    private void ShowCell(SheetRow row, ColumnLink link)
+    private void ShowCell(SheetRow row, ColumnLink link, bool written = false)
     {
         if (!IsCurrent(link) || !sync.Sheet.Contains(row))
         {
@@ -602,7 +602,14 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
         if (items.TryGetValue(row, out var item))
         {
-            sync.Show(item, link.Property, row.Index, link.Column.Index);
+            if (written)
+            {
+                sync.ShowWritten(item, link.Property, row.Index, link.Column.Index);
+            }
+            else
+            {
+                sync.Show(item, link.Property, row.Index, link.Column.Index);
+            }
         }
         else
         {
@@ -785,6 +792,8 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         items.Clear();
         list = null;
     }
+
+    private bool IsComputed(SheetRow row, ColumnLink link) => sync.Sheet.FindComputation(row.Index, link.Column.Index) is not null;
 
     private bool IsCurrent(ColumnLink link) => sync.Sheet.Contains(link.Column);
 

@@ -31,6 +31,7 @@ public static class JapaneseTexts
             ["digits"] = "半角数字で入力してください"
         },
         NotEditable = "入力できないセルです",
+        ComputeFailed = "計算できませんでした",
         Canceled = "入力できませんでした",
         TextTooLarge = "16 MiB を超える文字は入力できません",
         PasteMarked = "{0} セルは規則に合わないため、エラーの印を付けました",

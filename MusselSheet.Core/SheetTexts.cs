@@ -40,6 +40,8 @@ public sealed record SheetTexts
 
     public string NotEditable { get; init; } = "This cell cannot be edited.";
 
+    public string ComputeFailed { get; init; } = "The value could not be calculated.";
+
     public string Canceled { get; init; } = "The value could not be entered.";
 
     public string TextTooLarge { get; init; } = "Text over 16 MiB cannot be entered.";

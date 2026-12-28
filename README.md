@@ -51,6 +51,12 @@ Create a `Sheet` and show it in an interactive component.
 }
 ```
 
+Write the exceptions of computed cells to a log:  
+
+```csharp
+sheet.ComputeFailed += (_, e) => logger.LogError(e.Exception, "{Address} could not be calculated.", e.Address);
+```
+
 The `Example` project shows the main features on Server and WebAssembly, a page for each.  
 
 ## 🎨 Look

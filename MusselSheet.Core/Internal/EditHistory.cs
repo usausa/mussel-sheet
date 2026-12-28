@@ -141,4 +141,4 @@ internal readonly record struct SizeChange(ISizedLine Line, int? Before, int? Af
 // Row and column are held as objects, so the change still finds its cell after rows or columns shift
 internal sealed record CellChange(SheetRow Row, SheetColumn Column, CellSnapshot Before, CellSnapshot After);
 
-internal readonly record struct CellSnapshot(object? Value, string? Input, string? Error);
+internal readonly record struct CellSnapshot(object? Value, string? Input, string? Error, bool Failed = false);
