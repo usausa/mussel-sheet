@@ -86,7 +86,7 @@ public sealed partial class MusselSheetView
     private async Task<(CellRange Range, CellAddress Active)?> DeleteRowsAsync(CellRange selection, CellAddress active)
     {
         var count = selection.Bottom - selection.Top + 1;
-        if (count >= Sheet.RowCount)
+        if (!LeavesVisible(Axis.Row, selection.Top, selection.Bottom))
         {
             return null;
         }
@@ -99,7 +99,7 @@ public sealed partial class MusselSheetView
 
         var deleting = new SheetRowsDeletingEventArgs(Sheet, selection.Top, count);
         await HandleAsync(RowsDeleting, deleting).ConfigureAwait(true);
-        if (deleting.Cancel || (Span(rows) is null) || (count >= Sheet.RowCount) || Array.Exists(rows, Sheet.HoldsReadOnlyItem))
+        if (deleting.Cancel || (Span(rows) is not { } left) || !LeavesVisible(Axis.Row, left.First, left.Last) || Array.Exists(rows, Sheet.HoldsReadOnlyItem))
         {
             return null;
         }
@@ -133,7 +133,7 @@ public sealed partial class MusselSheetView
     private async Task<(CellRange Range, CellAddress Active)?> DeleteColumnsAsync(CellRange selection, CellAddress active)
     {
         var count = selection.Right - selection.Left + 1;
-        if (count >= Sheet.ColumnCount)
+        if (!LeavesVisible(Axis.Column, selection.Left, selection.Right))
         {
             return null;
         }
@@ -141,7 +141,7 @@ public sealed partial class MusselSheetView
         var (rows, columns) = (RowsOf(selection), ColumnsOf(selection));
         var deleting = new SheetColumnsDeletingEventArgs(Sheet, selection.Left, count);
         await HandleAsync(ColumnsDeleting, deleting).ConfigureAwait(true);
-        if (deleting.Cancel || (Span(columns) is null) || (count >= Sheet.ColumnCount))
+        if (deleting.Cancel || (Span(columns) is not { } left) || !LeavesVisible(Axis.Column, left.First, left.Last))
         {
             return null;
         }
@@ -221,10 +221,10 @@ public sealed partial class MusselSheetView
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
-    // Null if the rows are not in the sheet, the app removed some or inserted rows between them, or one holds an element of a read-only list
+    // Null if the rows are not in the sheet, the app removed some or inserted rows between them, no other row shows, or one holds an element of a read-only list
     private CellRange? TakeAway(RowsEdited entry, CellRange target)
     {
-        if (!entry.Present || (Span(entry.Rows) is null) || entry.Rows.Any(Sheet.HoldsReadOnlyItem))
+        if (!entry.Present || (Span(entry.Rows) is null) || !LeavesVisible(entry.Rows) || entry.Rows.Any(Sheet.HoldsReadOnlyItem))
         {
             return null;
         }
@@ -264,7 +264,7 @@ public sealed partial class MusselSheetView
 
     private CellRange? TakeAway(ColumnsEdited entry, CellRange target)
     {
-        if (!entry.Present || (Span(entry.Columns) is null))
+        if (!entry.Present || (Span(entry.Columns) is null) || !LeavesVisible(entry.Columns))
         {
             return null;
         }

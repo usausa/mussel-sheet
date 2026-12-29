@@ -18,6 +18,8 @@ internal sealed record ScriptOptionsData(
     bool AllowDeleteColumns,
     bool AllowResizeColumns,
     bool AllowResizeRows,
+    bool AllowHideColumns,
+    bool AllowHideRows,
     int MinColumnWidth,
     int MinRowHeight,
     bool AllowFill,

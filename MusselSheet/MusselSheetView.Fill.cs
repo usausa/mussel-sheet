@@ -55,28 +55,51 @@ public sealed partial class MusselSheetView
             "left" => (0, -1),
             _ => (0, 1)
         };
-        var (r, c) = (row + dr, column + dc);
+        var filled = !IsEmpty(row, column);
+        var start = Sheet.GetMergeArea(row, column);
+        if (start is { } merge)
+        {
+            row = (dr == 0) && (Sheet.Rows[row].ActualHeight == 0) ? FirstVisible(Sheet.Rows, merge.Top, merge.Bottom) : row;
+            column = (dc == 0) && (Sheet.Columns[column].ActualWidth == 0) ? FirstVisible(Sheet.Columns, merge.Left, merge.Right) : column;
+        }
+
+        var (r, c) = Step(row, column, dr, dc);
         if (!IsInSheet(r, c))
         {
             return [row, column];
         }
 
-        if (!IsEmpty(row, column) && !IsEmpty(r, c))
+        var next = Step(r, c, dr, dc);
+
+        if (filled && ShowsValue(r, c, start))
         {
-            while (IsInSheet(r + dr, c + dc) && !IsEmpty(r + dr, c + dc))
+            while (IsInSheet(next.Row, next.Column) && ShowsValue(next.Row, next.Column, start))
             {
-                (r, c) = (r + dr, c + dc);
+                (r, c) = next;
+                next = Step(r, c, dr, dc);
             }
 
             return [r, c];
         }
 
-        while (IsEmpty(r, c) && IsInSheet(r + dr, c + dc))
+        while (!ShowsValue(r, c, start) && IsInSheet(next.Row, next.Column))
         {
-            (r, c) = (r + dr, c + dc);
+            (r, c) = next;
+            next = Step(r, c, dr, dc);
         }
 
         return [r, c];
+    }
+
+    private (int Row, int Column) Step(int row, int column, int down, int right)
+    {
+        do
+        {
+            (row, column) = (row + down, column + right);
+        }
+        while (IsInSheet(row, column) && ((down == 0 ? Sheet.Columns[column].ActualWidth : Sheet.Rows[row].ActualHeight) == 0));
+
+        return (row, column);
     }
 
     // Copies the edit text of the previous row or column (one selected) or the first one, through each target's rules
@@ -234,6 +257,13 @@ public sealed partial class MusselSheetView
 
     private bool IsEmpty(int row, int column) => Sheet.GetValue(row, column) is null or "";
 
+    private bool ShowsValue(int row, int column, CellRange? start) =>
+        !IsEmpty(row, column) ||
+        ((Sheet.GetMergeArea(row, column) is { } merge) && (merge != start) && (FirstVisible(merge) == (row, column)) && !IsEmpty(merge.Top, merge.Left));
+
+    private (int Row, int Column) FirstVisible(CellRange range) =>
+        (FirstVisible(Sheet.Rows, range.Top, range.Bottom), FirstVisible(Sheet.Columns, range.Left, range.Right));
+
     private int[] LastUsedCell()
     {
         var (bottom, right) = (0, 0);
@@ -243,12 +273,13 @@ public sealed partial class MusselSheetView
             {
                 if (!IsEmpty(r, c))
                 {
-                    bottom = Math.Max(bottom, r);
-                    right = Math.Max(right, c);
+                    var (row, column) = (Sheet.GetMergeArea(r, c) is { } merge) && !Sheet.IsCovered(r, c) ? FirstVisible(merge) : (r, c);
+                    bottom = Math.Max(bottom, row);
+                    right = Math.Max(right, column);
                 }
             }
         }
 
-        return [bottom, right];
+        return [LastVisible(Sheet.Rows, bottom), LastVisible(Sheet.Columns, right)];
     }
 }

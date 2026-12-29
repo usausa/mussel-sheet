@@ -194,6 +194,26 @@ public sealed partial class Sheet
         return resized;
     }
 
+    internal bool Hide(IEnumerable<ISizedLine> lines, bool hidden)
+    {
+        var changed = false;
+        foreach (var line in lines)
+        {
+            if (Contains(line) && (line.Hidden != hidden))
+            {
+                line.Hidden = hidden;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            NotifyLayout();
+        }
+
+        return changed;
+    }
+
     // Not a change of the sheet: a view calls this before it first shows the sheet
     internal void UseRegisteredOptions(MusselSheetOptions? registered) => registeredOptions ??= registered;
 

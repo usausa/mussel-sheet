@@ -49,6 +49,16 @@ public sealed class AxisLayoutTests
     }
 
     [Fact]
+    public void OverscanCountsOnlyItemsThatShow()
+    {
+        var layout = Create(24, 24, 0, 24, 24, 24, 0, 0, 24, 24);
+
+        Assert.True(layout.HasEmpty);
+        Assert.Equal((1, 8), layout.GetRange(72, 24, 2));
+        Assert.Equal((0, 9), layout.GetRange(72, 24, 9));
+    }
+
+    [Fact]
     public void EmptyLayoutHasNoRange()
     {
         var layout = Create();

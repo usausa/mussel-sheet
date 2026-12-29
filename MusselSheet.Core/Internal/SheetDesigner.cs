@@ -21,8 +21,8 @@ internal static class SheetDesigner
         FrozenRows = sheet.FrozenRows == 0 ? null : sheet.FrozenRows,
         FrozenColumns = sheet.FrozenColumns == 0 ? null : sheet.FrozenColumns,
         MoveGroupEndMode = sheet.MoveGroupEndMode == SheetMoveGroupEndMode.Cycle ? null : NameOf<SheetMoveGroupEndMode>(sheet.MoveGroupEndMode),
-        Rows = NullIfEmpty(sheet.Rows.Where(x => (x.Height is not null) || (x.Header is not null)).Select(x => new SheetRowDesign { Index = x.Index, Height = x.Height, Header = x.Header })),
-        Columns = NullIfEmpty(sheet.Columns.Where(x => (x.Width is not null) || (x.Header is not null)).Select(x => new SheetColumnDesign { Index = x.Index, Width = x.Width, Header = x.Header })),
+        Rows = NullIfEmpty(sheet.Rows.Where(x => (x.Height is not null) || x.Hidden || (x.Header is not null)).Select(x => new SheetRowDesign { Index = x.Index, Height = x.Height, Hidden = x.Hidden ? true : null, Header = x.Header })),
+        Columns = NullIfEmpty(sheet.Columns.Where(x => (x.Width is not null) || x.Hidden || (x.Header is not null)).Select(x => new SheetColumnDesign { Index = x.Index, Width = x.Width, Hidden = x.Hidden ? true : null, Header = x.Header })),
         Rules = NullIfEmpty(sheet.Rules.Select(x => ToRule(x, functions))),
         Merges = NullIfEmpty(sheet.MergeAreas.Select(x => x.ToString())),
         Values = NullIfEmpty(ValuesOf(sheet, includeValues)),
@@ -61,12 +61,14 @@ internal static class SheetDesigner
             foreach (var row in design.Rows ?? [])
             {
                 sheet.Rows[row.Index].Height = row.Height;
+                sheet.Rows[row.Index].Hidden = row.Hidden ?? false;
                 sheet.Rows[row.Index].Header = row.Header;
             }
 
             foreach (var column in design.Columns ?? [])
             {
                 sheet.Columns[column.Index].Width = column.Width;
+                sheet.Columns[column.Index].Hidden = column.Hidden ?? false;
                 sheet.Columns[column.Index].Header = column.Header;
             }
 

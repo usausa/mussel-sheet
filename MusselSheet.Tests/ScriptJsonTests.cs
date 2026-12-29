@@ -20,7 +20,7 @@ public sealed class ScriptJsonTests
 
         var map = SheetScriptJson.ToElement(SheetMapBuilder.Build(sheet, 24, 40, SheetValidationMode.Stay));
 
-        string[] names = ["rows", "columns", "headerHeight", "rowHeaderWidth", "columnWidths", "defaultRowHeight", "customRowHeights", "rules", "patterns", "rowPatterns", "merges"];
+        string[] names = ["rows", "columns", "headerHeight", "rowHeaderWidth", "columnWidths", "defaultRowHeight", "customRowHeights", "hiddenRows", "hiddenColumns", "rules", "patterns", "rowPatterns", "merges"];
         Assert.Equal(names, map.EnumerateObject().Select(static x => x.Name));
 
         var rule = map.GetProperty("rules").EnumerateArray().First(static x => x.GetProperty("kind").GetString() == "list");
@@ -124,6 +124,8 @@ public sealed class ScriptJsonTests
             false,
             true,
             false,
+            true,
+            false,
             24,
             16,
             true,
@@ -138,7 +140,7 @@ public sealed class ScriptJsonTests
 
         var json = SheetScriptJson.ToElement(options);
 
-        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "groupEnd", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowResizeColumns", "allowResizeRows", "minColumnWidth", "minRowHeight", "allowFill", "fillDirection", "autoComplete", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
+        string[] names = ["enterDirection", "readyEnter", "tabReturn", "rowEnd", "skipReadOnly", "groupEnd", "lastRowEnter", "commitMode", "autosize", "customEditor", "dayMarks", "allowInsertRows", "allowDeleteRows", "allowInsertColumns", "allowDeleteColumns", "allowResizeColumns", "allowResizeRows", "allowHideColumns", "allowHideRows", "minColumnWidth", "minRowHeight", "allowFill", "fillDirection", "autoComplete", "frozenRows", "frozenColumns", "readyKeys", "editingKeys", "hiddenMenuItems", "menuItems"];
         Assert.Equal(names, json.EnumerateObject().Select(static x => x.Name));
         Assert.Equal("edit", json.GetProperty("readyKeys").GetProperty("F4").GetString());
         Assert.Equal("cut", json.GetProperty("hiddenMenuItems")[0].GetString());

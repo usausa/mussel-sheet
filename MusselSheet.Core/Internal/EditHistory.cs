@@ -136,6 +136,8 @@ internal sealed record ColumnsEdited(bool Inserted, SheetColumn? Left, IReadOnly
 
 internal sealed record SizesEdited(IReadOnlyList<SizeChange> Changes) : EditEntry;
 
+internal sealed record HiddenEdited(IReadOnlyList<ISizedLine> Lines, bool Hidden) : EditEntry;
+
 internal readonly record struct SizeChange(ISizedLine Line, int? Before, int? After);
 
 // Row and column are held as objects, so the change still finds its cell after rows or columns shift

@@ -2091,6 +2091,541 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     }
 
     [Fact]
+    public async Task TheActiveCellLeavesTheRowsAndColumnsThatTheAppHides()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["custom", "text", "text"], "wait");
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { root, controller, map, sink, answer, callsOf } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const press = key => sink.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+                const hide = (rows, cols = []) => controller.setMap({
+                    ...map(5),
+                    customRowHeights: rows.flatMap(r => [r, 0]),
+                    columnWidths: [0, 1, 2].map(c => cols.includes(c) ? 0 : 100),
+                    hiddenRows: rows.flatMap(r => [r, r]),
+                    hiddenColumns: cols.flatMap(c => [c, c]),
+                });
+                const at = () => `${controller.row},${controller.col}`;
+                const range = () => {
+                    const { top, left, bottom, right } = controller.selectionRange();
+                    return `${top},${left},${bottom},${right}`;
+                };
+                const run = async (row, col, act) => {
+                    hide([]);
+                    controller.moveTo(row, col);
+                    await act();
+                    return `${at()} ${controller.state}`;
+                };
+                const result = {
+                    row: await run(1, 1, () => hide([1, 2])),
+                    last: await run(4, 1, () => hide([3, 4])),
+                    column: await run(1, 2, () => hide([], [2])),
+                    all: await run(1, 1, () => { hide([0, 1, 2, 3, 4]); hide([0]); }),
+                    inserted: await run(1, 1, () => {
+                        controller.setMap({ ...map(6), customRowHeights: [0, 1, 2, 3, 4, 5].flatMap(r => [r, 0]) }, [{ axis: 'row', index: 0, count: 1 }]);
+                        hide([]);
+                    }),
+                };
+
+                hide([]);
+                controller.select({ r: 1, c: 1 }, { r: 3, c: 2 });
+                hide([1]);
+                result.selected = `${at()} ${range()}`;
+                hide([1, 2, 3]);
+                result.lost = `${at()} ${range()}`;
+
+                result.typed = await run(1, 1, () => {
+                    controller.startInput('x');
+                    hide([1]);
+                });
+                result.sent = callsOf('CommitAsync').length;
+
+                result.waiting = await run(1, 1, async () => {
+                    controller.startInput('x');
+                    press('Enter');
+                    hide([1, 2]);
+                    press('ArrowRight');
+                    answer('CommitAsync', { ok: true });
+                    await settle();
+                });
+
+                result.custom = await run(1, 0, async () => {
+                    controller.openCustom();
+                    hide([1]);
+                    answer('OpenCustomEditorAsync', false);
+                    await settle();
+                });
+                result.canceled = await run(1, 0, async () => {
+                    controller.openCustom();
+                    answer('OpenCustomEditorAsync', true);
+                    await settle();
+                    controller.showCustom(root.appendChild(document.createElement('div')));
+                    hide([1]);
+                    controller.cancelCustom();
+                });
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"row":"3,1 ready","last":"2,1 ready","column":"1,1 ready","all":"1,1 ready","inserted":"2,1 ready","selected":"2,1 1,1,3,2","lost":"4,1 4,1,4,1","typed":"2,1 ready","sent":0,"waiting":"3,2 ready","custom":"2,0 ready","canceled":"2,0 ready"}""", result);
+    }
+
+    [Fact]
+    public async Task HidingRowsAndColumnsAsksForTheSelectedOnesAndTheKeysAfterItWait()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { root, controller, map, sink, answer, callsOf } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const press = key => sink.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+                const hidden = { ...map(5), customRowHeights: [2, 0], hiddenRows: [2, 2], columnWidths: [100, 0, 100], hiddenColumns: [1, 1] };
+                const calls = () => callsOf('HideAsync').map(x => x.slice(0, 4).join(' '));
+                const sent = async act => {
+                    const before = calls().length;
+                    act();
+                    const added = calls().slice(before).join('|');
+                    answer('HideAsync', null);
+                    await settle();
+                    return added;
+                };
+                const readyKeys = { F6: 'hideRows', F7: 'unhideRows', F8: 'hideColumns', F9: 'unhideColumns' };
+                const keys = async () => {
+                    const results = [];
+                    for (const key of Object.keys(readyKeys)) {
+                        results.push(await sent(() => press(key)));
+                    }
+                    return results;
+                };
+
+                controller.setOptions({ readyKeys });
+                controller.setMap(hidden);
+                controller.select({ r: 1, c: 0 }, { r: 3, c: 2 });
+                const off = await keys();
+                controller.setOptions({ allowHideRows: true, allowHideColumns: true });
+                const on = await keys();
+                controller.select({ r: 0, c: 0 }, { r: 4, c: 0 });
+                const every = await keys();
+                controller.select({ r: 3, c: 2 }, { r: 3, c: 2 });
+                const none = await keys();
+
+                controller.setMap(map(5));
+                controller.moveTo(1, 0);
+                press('F6');
+                const held = controller.state;
+                press('ArrowRight');
+                press('ArrowDown');
+                controller.setMap({ ...map(5), customRowHeights: [1, 0], hiddenRows: [1, 1] });
+                answer('HideAsync', null);
+                await settle();
+                const queued = [held, controller.state, `${controller.row},${controller.col}`];
+
+                press('F6');
+                controller.setMap({ ...map(5), customRowHeights: [1, 0, 3, 0], hiddenRows: [1, 1, 3, 3] });
+                answer('HideAsync', null);
+                await settle();
+                queued.push(`${controller.row},${controller.col}`);
+
+                controller.setOptions({ editingKeys: { F6: 'hideRows' } });
+                controller.startInput('x');
+                press('F6');
+                const typing = [controller.state, calls().length];
+                return JSON.stringify({ off, on, every, none, queued, typing, total: calls().length });
+            }
+            """);
+
+        Assert.Equal("""{"off":["","","",""],"on":["row 1 3 true","row 1 3 false","","col 0 2 false"],"every":["","row 0 4 false","col 0 0 true",""],"none":["row 3 3 true","","col 2 2 true",""],"queued":["committing","ready","3,1","4,1"],"typing":["input",9],"total":9}""", result);
+    }
+
+    [Fact]
+    public async Task TheSelectionGoesOverHiddenRowsAndColumnsAndIsDrawnOnlyWhereTheyShow()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(7, ["text", "text", "text", "text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, map, sink, answer } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const press = (key, { shift = false, ctrl = false } = {}) => sink.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: shift, ctrlKey: ctrl, bubbles: true, cancelable: true }));
+                const hide = (rows, cols = [], other = {}) => controller.setMap({
+                    ...map(7),
+                    customRowHeights: rows.flatMap(r => [r, 0]),
+                    columnWidths: [0, 1, 2, 3, 4, 5].map(c => cols.includes(c) ? 0 : 100),
+                    hiddenRows: rows.flatMap(r => [r, r]),
+                    hiddenColumns: cols.flatMap(c => [c, c]),
+                    ...other,
+                });
+                const cell = (r, c) => ({ r, c });
+                const text = ({ top, left, bottom, right }) => `${top},${left},${bottom},${right}`;
+                const range = () => text(controller.selectionRange());
+                const at = () => `${controller.row},${controller.col}`;
+                const shown = elements => Object.keys(elements).filter(x => !elements[x].hidden).join(' ');
+                const extend = (from, to, key) => {
+                    controller.select(from, to);
+                    press(key, { shift: true });
+                    return range();
+                };
+                const result = {};
+
+                hide([0], [0]);
+                controller.moveTo(3, 2);
+                press('Home', { ctrl: true });
+                result.home = at();
+                result.caps = [controller.capTop.hidden, controller.capLeft.hidden];
+
+                hide([1]);
+                controller.moveTo(5, 3);
+                controller.select(cell(1, 1), cell(1, 1));
+                result.selected = [`${at()} ${range()}`];
+                controller.select(cell(1, 1), cell(3, 1));
+                result.selected.push(`${at()} ${range()}`);
+
+                hide([]);
+                result.edges = [];
+                for (const [to, key, edge] of [[cell(2, 1), 'ArrowRight', [0, 2]], [cell(1, 2), 'ArrowDown', [4, 0]]]) {
+                    controller.select(cell(1, 1), to);
+                    press(key, { shift: true, ctrl: true });
+                    answer('FindEdgeAsync', edge);
+                    await settle();
+                    result.edges.push(range());
+                }
+
+                hide([1, 4], [1, 4], { merges: [2, 2, 3, 3] });
+                result.merge = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].map(key => extend(cell(2, 2), cell(2, 2), key));
+                hide([3], [0, 5]);
+                result.ends = ['Home', 'End'].map(key => extend(cell(5, 2), cell(5, 2), key));
+                result.back = extend(cell(1, 1), cell(3, 1), 'ArrowUp');
+
+                controller.setOptions({ frozenRows: 2 });
+                hide([0, 1]);
+                controller.select(cell(0, 0), cell(3, 0));
+                controller.placeFillRange({ top: 0, left: 0, bottom: 4, right: 0 });
+                result.drawn = [shown(controller.selections), shown(controller.fillRanges)];
+                controller.placeFillRange(null);
+                hide([]);
+                controller.copied = { top: 3, left: 0, bottom: 3, right: 1 };
+                hide([3]);
+                result.copied = shown(controller.copyRanges);
+                controller.copied = null;
+                controller.decorLayers.t = controller.layer.appendChild(document.createElement('div'));
+                hide([2]);
+                controller.select(cell(1, 0), cell(2, 0));
+                result.handle = controller.handle.parentElement === controller.decorLayers.t;
+
+                controller.setOptions({ frozenRows: 0 });
+                hide([2], [], { merges: [2, 2, 3, 3] });
+                controller.select(cell(2, 2), cell(5, 3));
+                result.hole = controller.selections.main.style.clipPath !== '';
+
+                hide([0], [0], { headerHeight: 0, rowHeaderWidth: 0 });
+                controller.moveTo(1, 1);
+                result.inside = ['mussel-sheet-edge-t', 'mussel-sheet-edge-l'].map(x => sink.classList.contains(x));
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"home":"1,1","caps":[false,false],"selected":["2,1 2,1,2,1","2,1 1,1,3,1"],"edges":["1,1,2,2","1,1,4,2"],"merge":["0,2,3,3","2,2,5,3","2,0,3,3","2,2,3,5"],"ends":["5,1,5,2","5,2,5,4"],"back":"1,1,1,1","drawn":["main","main"],"copied":"","handle":true,"hole":true,"inside":[true,true]}""", result);
+    }
+
+    [Fact]
+    public async Task KeysNextToHiddenRowsAndColumnsKeepTheRowTheColumnAndTheSelection()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(6, ["text", "text", "text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, map, sink } = window.script;
+                const press = (key, shiftKey = false) => sink.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+                const hide = (rows, cols, merges = []) => controller.setMap({
+                    ...map(6),
+                    customRowHeights: rows.flatMap(r => [r, 0]),
+                    columnWidths: [0, 1, 2, 3, 4].map(c => cols.includes(c) ? 0 : 100),
+                    hiddenRows: rows.flatMap(r => [r, r]),
+                    hiddenColumns: cols.flatMap(c => [c, c]),
+                    merges,
+                });
+                const at = () => `${controller.row},${controller.col}`;
+                const range = () => {
+                    const { top, left, bottom, right } = controller.selectionRange();
+                    return `${top},${left},${bottom},${right}`;
+                };
+                const extend = (kind, index, keys) => keys.map(key => {
+                    controller.selectHeader({ kind, index }, false);
+                    press(key, true);
+                    return range();
+                });
+                const result = {};
+
+                hide([], [0], [1, 0, 4, 0]);
+                controller.moveTo(4, 3);
+                press('Home');
+                result.home = at();
+
+                result.tab = [[[1], [1, 0, 2, 0], 1], [[1], [1, 1, 2, 1], 2]].map(([rows, merge, row]) => {
+                    hide(rows, [], merge);
+                    controller.moveTo(row, 0);
+                    press('Tab');
+                    press('Tab');
+                    press('Enter');
+                    return at();
+                });
+
+                hide([4, 5], [3, 4]);
+                result.column = extend('column', 1, ['ArrowDown', 'PageDown', 'ArrowUp', 'ArrowRight']);
+                result.row = extend('row', 1, ['ArrowRight', 'End', 'ArrowLeft', 'ArrowDown']);
+                hide([0], [0]);
+                controller.select({ r: 5, c: 4 }, { r: 0, c: 0 });
+                result.start = ['ArrowUp', 'ArrowLeft', 'PageUp', 'Home'].map(key => {
+                    press(key, true);
+                    return range();
+                });
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"home":"4,1","tab":["3,0","3,0"],"column":["0,1,5,1","0,1,5,1","0,1,2,1","0,1,5,2"],"row":["1,0,1,4","1,0,1,4","1,0,1,1","1,0,2,4"],"start":["0,0,5,4","0,0,5,4","0,0,5,4","0,0,5,4"]}""", result);
+    }
+
+    [Fact]
+    public async Task HidingEveryRowEndsADragAndHidesTheMarks()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, map, callsOf } = window.script;
+                const hide = rows => controller.setMap({ ...map(5), customRowHeights: rows.flatMap(r => [r, 0]), hiddenRows: rows.flatMap(r => [r, r]) });
+                const every = [0, 1, 2, 3, 4];
+                const box = controller.content.getBoundingClientRect();
+                const mouse = (type, y) => window.dispatchEvent(new MouseEvent(type, { buttons: 1, clientX: box.left + 60, clientY: box.top + y }));
+                const shown = elements => Object.values(elements).filter(x => !x.hidden).length;
+                const result = {};
+
+                controller.select({ r: 0, c: 0 }, { r: 2, c: 1 });
+                controller.copied = { top: 0, left: 0, bottom: 2, right: 1 };
+                controller.placeCopyRange();
+                result.before = [shown(controller.selections), shown(controller.copyRanges)];
+                hide(every);
+                result.after = [shown(controller.selections), shown(controller.copyRanges), controller.handle.hidden];
+                hide([]);
+                result.back = [shown(controller.selections), shown(controller.copyRanges)];
+
+                controller.moveTo(1, 0);
+                controller.handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+                mouse('mousemove', 24 + 24 * 3 + 12);
+                hide(every);
+                result.fill = [controller.drag, shown(controller.fillRanges)];
+                mouse('mousemove', 24 + 24 * 4 + 12);
+                mouse('mouseup', 24 + 24 * 4 + 12);
+                result.fills = callsOf('AutoFillAsync').length;
+
+                hide([]);
+                controller.startDrag('cells');
+                hide(every);
+                mouse('mousemove', 24 + 12);
+                hide([]);
+                const { top, left, bottom, right } = controller.selectionRange();
+                result.cells = [controller.drag, `${top},${left},${bottom},${right}`];
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"before":[1,1],"after":[0,0,true],"back":[1,1],"fill":[null,0],"fills":0,"cells":[null,"1,0,1,0"]}""", result);
+    }
+
+    [Fact]
+    public async Task HidingTheRowWhoseEdgeIsDraggedEndsTheDrag()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(5, ["text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, map, callsOf } = window.script;
+                const drag = (axis, other) => {
+                    controller.setMap(map(5));
+                    controller.onEdgeDown({ axis, index: 1 }, { clientX: 100, clientY: 100 });
+                    controller.drag.x = 130;
+                    controller.drag.y = 130;
+                    controller.dragSize();
+                    const during = [controller.map.rowTops[2], controller.map.colLefts[2]];
+                    controller.setMap({ ...map(5), ...other });
+                    return [during, [controller.map.rowTops[2], controller.map.colLefts[2]], controller.drag, controller.sizeStyle.textContent];
+                };
+                return JSON.stringify([
+                    drag('row', { customRowHeights: [1, 0], hiddenRows: [1, 1] }),
+                    drag('col', { columnWidths: [100, 0], hiddenColumns: [1, 1] }),
+                    drag('row', { customRowHeights: [3, 0], hiddenRows: [3, 3] }).slice(0, 2),
+                    callsOf('ResizeAsync').length,
+                ]);
+            }
+            """);
+
+        Assert.Equal("""[[[78,200],[24,200],null,""],[[48,230],[48,100],null,""],[[78,200],[78,200]],0]""", result);
+    }
+
+    [Fact]
+    public async Task DraggingAcrossHiddenRowsSelectsAndFillsThem()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(6, ["text", "text", "text"]);
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            () => {
+                const { controller, map } = window.script;
+                controller.setMap({ ...map(6), customRowHeights: [2, 0, 3, 0], hiddenRows: [2, 3], columnWidths: [100, 0, 100], hiddenColumns: [1, 1] });
+                controller.moveTo(1, 0);
+                const box = controller.content.getBoundingClientRect();
+                const drag = () => {
+                    controller.handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+                    const targets = [[40 + 50, 24 + 24 * 2 + 12], [40 + 150, 24 + 24 + 12]].map(([x, y]) => {
+                        window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: box.left + x, clientY: box.top + y }));
+                        const { top, left, bottom, right } = controller.drag.target;
+                        return `${top},${left},${bottom},${right}`;
+                    });
+                    controller.endDrag();
+                    return targets;
+                };
+                const result = { fill: drag() };
+
+                controller.setMap({ ...map(6), customRowHeights: [5, 0], hiddenRows: [5, 5], columnWidths: [100, 100, 0], hiddenColumns: [2, 2] });
+                const past = { clientX: box.left + 1000, clientY: box.top + 1000 };
+                controller.startDrag('cells');
+                window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, ...past }));
+                controller.endDrag();
+                const { top, left, bottom, right } = controller.selectionRange();
+                result.cells = `${top},${left},${bottom},${right}`;
+
+                controller.moveTo(1, 1);
+                controller.handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+                window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: box.left + 40 + 150, clientY: past.clientY }));
+                result.past = controller.drag.target.bottom;
+                controller.endDrag();
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal("""{"fill":["1,0,4,0","1,0,1,2"],"cells":"1,0,4,1","past":4}""", result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheMenuHidesAndUnhidesRowsAndColumnsThatOneUndoTakesBack(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowHideColumns, AllowHideRows").CheckAsync();
+
+        await sample.RowHeader(1).ClickAsync();
+        await sample.RowHeader(2).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await SamplePage.RightClickAsync(sample.RowHeader(2));
+        await sample.MenuItem("hideRows").ClickAsync();
+        await Expect(sample.RowHeader(1)).ToBeHiddenAsync();
+        await Expect(sample.RowHeader(2)).ToBeHiddenAsync();
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A4");
+        await Expect(sample.RowHeader(0)).ToHaveCSSAsync("border-bottom-style", "double");
+        await sample.Keyboard.TypeAsync("typed");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(3, 0)).ToHaveTextAsync("typed");
+
+        await sample.RowHeader(0).ClickAsync();
+        await sample.RowHeader(3).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await SamplePage.RightClickAsync(sample.RowHeader(3));
+        await sample.MenuItem("unhideRows").ClickAsync();
+        await Expect(sample.RowHeader(1)).ToBeVisibleAsync();
+        await Expect(sample.RowHeader(0)).Not.ToHaveCSSAsync("border-bottom-style", "double");
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.RowHeader(1)).ToBeHiddenAsync();
+        await sample.Keyboard.PressAsync("Control+y");
+        await Expect(sample.RowHeader(1)).ToBeVisibleAsync();
+
+        await SamplePage.RightClickAsync(sample.ColumnHeader(1));
+        await sample.MenuItem("hideColumns").ClickAsync();
+        await Expect(sample.ColumnHeader(1)).ToBeHiddenAsync();
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C1");
+        await Expect(sample.ColumnHeader(0)).ToHaveCSSAsync("border-right-style", "double");
+        await sample.Keyboard.PressAsync("ArrowLeft");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A1");
+        await sample.Keyboard.PressAsync("Control+z");
+        await Expect(sample.ColumnHeader(1)).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheNumberOfTheRowBelowAHiddenFirstRowStaysWhereItWas(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowHideColumns, AllowHideRows").CheckAsync();
+        var before = await TextTopAsync(sample.RowHeader(1));
+        await sample.RowHeader(0).ClickAsync();
+        await SamplePage.RightClickAsync(sample.RowHeader(0));
+        await sample.MenuItem("hideRows").ClickAsync();
+        await Expect(sample.RowHeader(1)).ToHaveCSSAsync("border-top-style", "double");
+
+        Assert.Equal(before, await TextTopAsync(sample.RowHeader(1)));
+
+        static Task<double> TextTopAsync(ILocator header) => header.EvaluateAsync<double>(
+            """
+            element => {
+                const text = document.createRange();
+                text.selectNodeContents(element);
+                return text.getBoundingClientRect().top - element.getBoundingClientRect().top;
+            }
+            """);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task KeysTypedAsRowsAreHiddenGoToTheCellThatShows(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowHideColumns, AllowHideRows").CheckAsync();
+        await sample.HoldCommitsAsync("HideAsync");
+        await sample.RowHeader(1).ClickAsync();
+        await SamplePage.RightClickAsync(sample.RowHeader(1));
+        await sample.MenuItem("hideRows").ClickAsync();
+        await sample.Keyboard.TypeAsync("typed");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.WaitForHeldCommitsAsync(1);
+        await sample.ReleaseCommitAsync(0);
+
+        await Expect(sample.Cell(2, 0)).ToHaveTextAsync("typed");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A4");
+        await Expect(sample.Cell(1, 0)).ToHaveTextAsync("Item 2");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACopyAcrossHiddenRowsKeepsTheirValues(string mode)
+    {
+        var sample = await OpenAsync("playground", mode);
+        await sample.Page.GetByLabel("AllowHideColumns, AllowHideRows").CheckAsync();
+        await sample.RowHeader(1).ClickAsync();
+        await SamplePage.RightClickAsync(sample.RowHeader(1));
+        await sample.MenuItem("hideRows").ClickAsync();
+        await Expect(sample.RowHeader(1)).ToBeHiddenAsync();
+
+        await sample.Cell(0, 0).ClickAsync();
+        await sample.Cell(2, 1).ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+
+        Assert.Equal("Item 1\t1\r\nItem 2\t2\r\nItem 3\t3\r\n", await sample.DispatchClipboardAsync("copy", null));
+    }
+
+    [Fact]
     public async Task AFillDragKeepsTheCellsThatAreLeftAndEndsWithTheSheet()
     {
         var sample = await OpenAsync("playground", "server");

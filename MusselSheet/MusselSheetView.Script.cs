@@ -139,6 +139,8 @@ public sealed partial class MusselSheetView
             AllowDeleteColumns,
             AllowResizeColumns,
             AllowResizeRows,
+            AllowHideColumns,
+            AllowHideRows,
             MinColumnWidth,
             MinRowHeight,
             FillHandleEnabled,

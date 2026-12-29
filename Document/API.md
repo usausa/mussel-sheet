@@ -26,6 +26,7 @@ The sheet component. `Sheet` is required, and other attributes such as `class` a
 | `MoveGroupEndMode` | `SheetMoveGroupEndMode?` | `null` | Overrides `Sheet.MoveGroupEndMode` |
 | `AllowInsertRows`, `AllowDeleteRows`, `AllowInsertColumns`, `AllowDeleteColumns` | `bool` | `false` | Commands of the context menu. `AllowInsertRows` also offers pasting into new rows |
 | `AllowResizeColumns`, `AllowResizeRows` | `bool` | `false` | Drags the edges of the headers to resize columns and rows, and a double-click on an edge fits the contents |
+| `AllowHideColumns`, `AllowHideRows` | `bool` | `false` | Hides and unhides the selected columns and rows from the context menu |
 | `FillHandleEnabled` | `bool` | `true` | Fill handle of the selection |
 | `FillDirection` | `SheetFillDirection` | `Both` | Directions of the fill handle: `Both`, `Vertical` or `Horizontal` |
 | `AutoCompleteEnabled` | `bool` | `true` | Completes the typed text of `AutoComplete` cells with the first candidate that starts with it |
@@ -73,7 +74,7 @@ The model of the sheet. Rows and columns are numbered from 0; addresses use the 
 | Name | Description |
 |---|---|
 | `new Sheet(rows, columns)` | Creates a sheet |
-| `RowCount`, `ColumnCount`, `Rows`, `Columns` | Size, and `SheetRow` / `SheetColumn` with `Height` / `Width` and `Header` |
+| `RowCount`, `ColumnCount`, `Rows`, `Columns` | Size, and `SheetRow` / `SheetColumn` with `Height` / `Width`, `Hidden` and `Header` |
 | `DefaultRowHeight`, `DefaultColumnWidth` | Default sizes in pixels |
 | `FrozenRows`, `FrozenColumns` | Rows from the top and columns from the left that stay visible |
 | `MoveGroupEndMode` | Where the last cell of a move group goes: `Cycle` (its first cell) or `NextGroup` (the first cell of the next group) |
@@ -208,7 +209,7 @@ var copy = Sheet.FromDesign(SheetDesignJson.Read(json), functions);
 
 English and Japanese are built in. `JapaneseLanguage`, `JapaneseTexts` and `JapaneseCharacters` are in `MusselSheet.Languages.Japanese`. A language of your own is written the same way: see Languages in the [specification](SPEC.md).  
 
-`SheetCommands`: `Edit`, `ClearContents`, `Undo`, `Redo`, `SelectAll`, `SelectRow`, `SelectColumn`, `FillDown`, `FillRight`, `Today`, `CurrentTime`, `FillSelection`, `Menu`, `OpenList`, `MoveNext`, `MovePrevious`, `TabNext`, `TabPrevious`, `Cancel` and `NewLine`.  
+`SheetCommands`: `Edit`, `ClearContents`, `Undo`, `Redo`, `SelectAll`, `SelectRow`, `SelectColumn`, `FillDown`, `FillRight`, `Today`, `CurrentTime`, `FillSelection`, `Menu`, `OpenList`, `MoveNext`, `MovePrevious`, `TabNext`, `TabPrevious`, `Cancel`, `NewLine`, `HideRows`, `UnhideRows`, `HideColumns` and `UnhideColumns`.  
 
 ## 🎨 Theme
 

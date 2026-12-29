@@ -29,17 +29,34 @@ public sealed partial class MusselSheetView
         var merged = Sheet.GetMergeArea(row, column);
         if ((merged is { } covered) && ((covered.Top != row) || (covered.Left != column)))
         {
-            return CellView.CoveredCell;
+            return hasHiddenLines && IsHiddenCell(row, column) ? CellView.HiddenCoveredCell : CellView.CoveredCell;
         }
 
         var settings = Sheet.GetSettings(row, column);
         var (value, text, patch) = ReadCell(row, column, settings);
         var borders = settings.Style.Borders;
         var edges = merged is { } m ? new CellEdges(Sheet.GetEdges(m.Top, m.Right).Right, Sheet.GetEdges(m.Bottom, m.Left).Bottom) : Sheet.GetEdges(row, column);
-        var css = styles.GetCellClass(settings, edges, column == 0 ? borders.Left : null, row == 0 ? borders.Top : null);
+        var (left, top) = (column == 0 ? borders.Left : null, row == 0 ? borders.Top : null);
+        var hidden = false;
+        if (hasHiddenLines)
+        {
+            var area = merged ?? CellRange.Cell(row, column);
+            hidden = IsHiddenArea(area);
+            if (!hidden)
+            {
+                (edges, left, top) = LinesBeyondHidden(area, edges, left, top);
+            }
+        }
+
+        var css = styles.GetCellClass(settings, edges, left, top);
         if (merged is { } range)
         {
             css += " mussel-sheet-merge " + styles.GetMergeClass(range);
+        }
+
+        if (hidden)
+        {
+            css += " mussel-sheet-hidden";
         }
 
         if (!String.IsNullOrWhiteSpace(patch?.CssClass))
@@ -156,6 +173,7 @@ public sealed partial class MusselSheetView
             rowLayout.Reset(Sheet.RowCount, i => Sheet.Rows[i].ActualHeight);
             columnLayout.Reset(Sheet.ColumnCount, i => Sheet.Columns[i].ActualWidth);
             contentWidth = HeaderWidth + columnLayout.Total;
+            RefreshHidden();
             styles.Update(Sheet, rowLayout, columnLayout, HeaderWidth, FrozenColumnCount);
             UpdateColumns(true);
         }

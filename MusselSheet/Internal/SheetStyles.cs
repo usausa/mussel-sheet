@@ -79,6 +79,11 @@ internal sealed class SheetStyles
         if (frozen > 0)
         {
             var last = frozen - 1;
+            while ((last > 0) && columns.IsEmpty(last))
+            {
+                last--;
+            }
+
             css.Append(CultureInfo.InvariantCulture, $".{Scope} .mussel-sheet-row>.mussel-sheet-cell[data-c=\"{last}\"],.{Scope} .mussel-sheet-colhead-cell[data-c=\"{last}\"]{{box-shadow:1px 0 0 var(--mussel-sheet-freeze-color)}}");
             css.Append(CultureInfo.InvariantCulture, $".{Scope} .mussel-sheet-row>.mussel-sheet-cell.mussel-sheet-error[data-c=\"{last}\"]{{box-shadow:1px 0 0 var(--mussel-sheet-freeze-color),inset 0 0 0 2px var(--mussel-sheet-error-color)}}");
         }

@@ -367,6 +367,150 @@ test('the first input cell is the first enabled cell, or the top left when none 
     assert.deepEqual(firstInputCell({ rows: 2, cols: 2, isDisabled: () => true }), { r: 0, c: 0 });
 });
 
+function hiddenSheet({ rows = 6, cols = 5, hiddenRows = [], hiddenCols = [], merges = [], rules = [rule('text')], pattern = null } = {}) {
+    return new SheetMap({
+        rows,
+        columns: cols,
+        headerHeight: 24,
+        rowHeaderWidth: 40,
+        columnWidths: Array.from({ length: cols }, (_, c) => hiddenCols.includes(c) ? 0 : 100),
+        defaultRowHeight: 24,
+        customRowHeights: hiddenRows.flatMap(r => [r, 0]),
+        hiddenRows: hiddenRows.flatMap(r => [r, r]),
+        hiddenColumns: hiddenCols.flatMap(c => [c, c]),
+        rules,
+        patterns: [pattern ?? new Array(cols).fill(0)],
+        rowPatterns: new Array(rows).fill(0),
+        messages,
+        merges,
+    });
+}
+
+function walkMap(map, start, dir, wrap) {
+    const cells = [];
+    for (let at = findNext(map, start.r, start.c, dir, false, wrap); at; at = findNext(map, at.r, at.c, dir, false, wrap)) {
+        cells.push(`${at.r},${at.c}`);
+    }
+    return cells;
+}
+
+test('moves pass over hidden rows and columns', () => {
+    const map = hiddenSheet({ rows: 4, cols: 4, hiddenRows: [1, 3], hiddenCols: [0, 2] });
+    assert.deepEqual(walkMap(map, { r: 0, c: 1 }, 'down', false), ['2,1']);
+    assert.deepEqual(walkMap(map, { r: 2, c: 1 }, 'up', false), ['0,1']);
+    assert.deepEqual(walkMap(map, { r: 0, c: 1 }, 'right', false), ['0,3']);
+    assert.deepEqual(walkMap(map, { r: 0, c: 1 }, 'right', true), ['0,3', '2,1', '2,3']);
+    assert.deepEqual(walkMap(map, { r: 2, c: 3 }, 'left', true), ['2,1', '0,3', '0,1']);
+    assert.deepEqual(firstInputCell(map), { r: 0, c: 1 });
+
+    const readOnly = hiddenSheet({ hiddenRows: [0], hiddenCols: [0, 1], rules: [rule('text', { disabled: true })] });
+    assert.deepEqual(firstInputCell(readOnly), { r: 1, c: 2 });
+});
+
+test('a move from a row or column hidden meanwhile goes on along the nearest visible one', () => {
+    const map = hiddenSheet({ rows: 5, cols: 4, hiddenRows: [1, 4], hiddenCols: [2] });
+    assert.deepEqual(findNext(map, 1, 0, 'down', false, false), { r: 2, c: 0 });
+    assert.deepEqual(findNext(map, 1, 0, 'right', false, true), { r: 2, c: 1 });
+    assert.deepEqual(findNext(map, 0, 2, 'down', false, false), { r: 2, c: 3 });
+    assert.deepEqual(findNext(map, 4, 1, 'right', false, false), { r: 3, c: 3 });
+});
+
+test('a merge is a stop while one of its rows and columns shows', () => {
+    const map = hiddenSheet({ hiddenRows: [1], hiddenCols: [1], merges: [1, 1, 2, 2] });
+    assert.equal(map.isHidden(1, 1), false);
+    assert.equal(map.isHidden(2, 2), false);
+    assert.equal(map.isHidden(1, 0), true);
+    assert.deepEqual(findNext(map, 0, 2, 'down', false, false), { r: 1, c: 1 });
+    assert.deepEqual(findNext(map, 1, 1, 'down', false, false), { r: 3, c: 2 });
+    assert.deepEqual(findNext(map, 1, 1, 'up', false, false), { r: 0, c: 2 });
+    assert.deepEqual(findNext(map, 1, 1, 'right', false, false), { r: 2, c: 3 });
+    assert.deepEqual(findNext(map, 1, 1, 'left', false, false), { r: 2, c: 0 });
+    assert.deepEqual(walkMap(map, { r: 2, c: 0 }, 'right', true).slice(0, 3), ['1,1', '2,3', '2,4']);
+    assert.deepEqual(walkMap(map, { r: 2, c: 3 }, 'left', true).slice(0, 2), ['1,1', '2,0']);
+
+    const gone = hiddenSheet({ hiddenRows: [1, 2], merges: [1, 1, 2, 2] });
+    assert.equal(gone.isHidden(1, 1), true);
+    assert.deepEqual(findNext(gone, 0, 1, 'down', false, false), { r: 3, c: 1 });
+
+    const narrow = hiddenSheet({ hiddenCols: [1, 2], merges: [1, 1, 2, 2] });
+    assert.equal(narrow.isHidden(1, 1), true);
+});
+
+test('moves in a range and in a group pass over hidden rows and columns, and stop on merges that show', () => {
+    const map = hiddenSheet({ hiddenRows: [1], hiddenCols: [1], merges: [1, 1, 2, 2] });
+    const range = { top: 0, left: 0, bottom: 2, right: 2 };
+    const cells = [];
+    for (let at = { r: 0, c: 0 }; cells.length < 5; cells.push(`${at.r},${at.c}`)) {
+        at = nextInRange(map, range, at.r, at.c, 'row', false, false);
+    }
+    assert.deepEqual(cells, ['0,2', '2,0', '1,1', '0,0', '0,2']);
+    assert.deepEqual(nextInRange(map, range, 1, 1, 'row', true, false), { r: 2, c: 0 });
+
+    const grouped = hiddenSheet({ rows: 1, cols: 5, hiddenCols: [0, 2], rules: [rule('text', { group: 'g' })] });
+    assert.deepEqual(firstInGroup(grouped, 'g', 'row', false, false), { r: 0, c: 1 });
+    assert.deepEqual(nextInGroup(grouped, 'g', 0, 1, 'row', false, false), { r: 0, c: 3 });
+    assert.deepEqual(nextInGroup(grouped, 'g', 0, 1, 'row', true, false), { r: 0, c: 4 });
+});
+
+test('a merge whose group is only on its hidden first column is still a stop of the group', () => {
+    const map = hiddenSheet({ rows: 1, cols: 4, hiddenCols: [1], merges: [0, 1, 0, 2], rules: [rule('text'), rule('text', { group: 'g' })], pattern: [1, 1, 0, 0] });
+    assert.deepEqual(map.groupBounds.get('g'), { top: 0, left: 0, bottom: 0, right: 1 });
+    assert.deepEqual(nextInGroup(map, 'g', 0, 0, 'row', false, false), { r: 0, c: 1 });
+    assert.deepEqual(nextInGroup(map, 'g', 0, 1, 'row', false, false), { r: 0, c: 0 });
+    assert.deepEqual(firstInGroup(map, 'g', 'row', true, false), { r: 0, c: 1 });
+});
+
+test('PageUp and PageDown stop on visible rows', () => {
+    const map = hiddenSheet({ rows: 8, hiddenRows: [0, 2, 3, 7] });
+    assert.equal(pageTarget(map.rowTops, 1, 1, 10), 4);
+    assert.equal(pageTarget(map.rowTops, 4, 1, 1000), 6);
+    assert.equal(pageTarget(map.rowTops, 6, 1, 1000), 6);
+    assert.equal(pageTarget(map.rowTops, 4, -1, 10), 1);
+    assert.equal(pageTarget(map.rowTops, 6, -1, 1000), 1);
+});
+
+test('the nearest visible cell is the next one, or the last one before it at the end', () => {
+    const map = hiddenSheet({ hiddenRows: [0, 2, 5], hiddenCols: [3, 4] });
+    assert.deepEqual(map.visibleCell(0, 0), { r: 1, c: 0 });
+    assert.deepEqual(map.visibleCell(2, 3), { r: 3, c: 2 });
+    assert.deepEqual(map.visibleCell(5, 1), { r: 4, c: 1 });
+    assert.deepEqual(map.visibleIn({ top: 1, left: 0, bottom: 2, right: 4 }, { r: 2, c: 4 }), { r: 1, c: 2 });
+    assert.equal(map.visibleIn({ top: 2, left: 0, bottom: 2, right: 4 }, { r: 2, c: 0 }), null);
+    assert.deepEqual(map.visibleRange({ top: 0, left: 1, bottom: 5, right: 4 }), { top: 1, left: 1, bottom: 4, right: 2 });
+    assert.equal(map.visibleRange({ top: 1, left: 3, bottom: 1, right: 4 }), null);
+});
+
+test('a cell of a hidden merge leads to the nearest visible cell on its own row or column', () => {
+    const tall = hiddenSheet({ hiddenCols: [0], merges: [1, 0, 4, 0] });
+    assert.deepEqual(tall.visibleCell(4, 0), { r: 4, c: 1 });
+    const wide = hiddenSheet({ hiddenRows: [0], merges: [0, 1, 0, 4] });
+    assert.deepEqual(wide.visibleCell(0, 3), { r: 1, c: 3 });
+    const partly = hiddenSheet({ hiddenRows: [1], merges: [1, 1, 3, 2] });
+    assert.deepEqual(partly.visibleCell(3, 2), { r: 2, c: 1 });
+});
+
+test('a move to the next row does not search the merges of hidden rows', () => {
+    const rows = 300;
+    const between = Array.from({ length: rows - 2 }, (_, i) => i + 1);
+    for (const merges of [between.flatMap(r => [r, 1, r, 2]), [1, 1, rows - 1, 2]]) {
+        const map = hiddenSheet({ rows, hiddenRows: between, merges });
+        const search = map.visibleCell;
+        let searches = 0;
+        map.visibleCell = (r, c) => {
+            searches++;
+            return search.call(map, r, c);
+        };
+        assert.deepEqual(findNext(map, 0, 4, 'right', false, true), { r: rows - 1, c: 0 });
+        assert.equal(searches, 1);
+    }
+});
+
+test('a sheet with every row or column hidden is treated as empty', () => {
+    assert.equal(hiddenSheet({ rows: 2, hiddenRows: [0, 1] }).isEmpty, true);
+    assert.equal(hiddenSheet({ cols: 2, hiddenCols: [0, 1] }).isEmpty, true);
+    assert.equal(hiddenSheet({ rows: 2, hiddenRows: [0] }).isEmpty, false);
+});
+
 test('cell positions come from the headers and the height of each row and the width of each column', () => {
     const map = new SheetMap({
         rows: 3,
@@ -489,6 +633,10 @@ const menuMessages = {
     menuInsertColumnsLeft: '左に {0} 列挿入',
     menuInsertColumnsRight: '右に {0} 列挿入',
     menuDeleteColumns: '{0} 列を削除',
+    menuHideRows: '{0} 行を非表示',
+    menuUnhideRows: '行を再表示',
+    menuHideColumns: '{0} 列を非表示',
+    menuUnhideColumns: '列を再表示',
 };
 
 const allowAll = { allowInsertRows: true, allowDeleteRows: true, allowInsertColumns: true, allowDeleteColumns: true };
@@ -529,6 +677,20 @@ test('cut and paste are off for a range without input cells, and delete is off w
     const entries = menuEntries('cell', { top: 0, left: 0, bottom: 2, right: 0 }, size, allowAll, false, menuMessages);
     const disabled = entries.filter(x => x?.disabled).map(x => x.action);
     assert.deepEqual(disabled, ['cut', 'paste', 'pasteRowsAbove', 'pasteRowsBelow', 'deleteRows']);
+});
+
+test('hiding is off when nothing would show, and unhiding is off without hidden rows or columns in the selection', () => {
+    const allowHide = { allowHideRows: true, allowHideColumns: true, allowDeleteRows: true, allowDeleteColumns: true };
+    const map = hiddenSheet({ rows: 4, cols: 4, hiddenRows: [1, 3], hiddenCols: [0] });
+    const enabled = range => menuEntries(menuKind(range, map), range, map.sizeFor(range), allowHide, true, menuMessages).slice(3).filter(x => x && !x.disabled).map(x => x.label);
+    assert.deepEqual(enabled({ top: 0, left: 1, bottom: 0, right: 1 }), ['1 行を削除', '1 行を非表示', '1 列を削除', '1 列を非表示']);
+    assert.deepEqual(enabled({ top: 0, left: 0, bottom: 2, right: 3 }), ['行を再表示']);
+    assert.deepEqual(enabled({ top: 2, left: 0, bottom: 3, right: 3 }), ['2 行を削除', '2 行を非表示', '行を再表示']);
+    assert.deepEqual(enabled({ top: 0, left: 1, bottom: 3, right: 3 }), []);
+    assert.deepEqual(enabled({ top: 0, left: 0, bottom: 3, right: 1 }), ['2 列を削除', '2 列を非表示', '列を再表示']);
+
+    const hidden = menuEntries('row', { top: 0, left: 0, bottom: 0, right: 3 }, map.sizeFor({ top: 0, left: 0, bottom: 0, right: 3 }), { allowHideRows: true, hiddenMenuItems: ['HideRows'] }, true, menuMessages);
+    assert.deepEqual(hidden.slice(4).map(x => x.action), ['unhideRows']);
 });
 
 test('menu keys skip separators and disabled items and wrap around at the ends', () => {
@@ -1084,7 +1246,7 @@ test('month names are read in the forms, the language ones first and English one
 test('times are read in the forms before H:mm and H:mm:ss', () => {
     const cases = [
         [JA, '3:30 PM', 15, 30, 0], [JA, '3:30 p', 15, 30, 0], [JA, '3 PM', 15, 0, 0], [JA, '12 AM', 0, 0, 0],
-        [JA, '0:30 PM', 12, 30, 0], [JA, '3:5 PM', 15, 5, 0], [JA, '3:30:15 pm', 15, 30, 15], [JA, '3:30 午後', 15, 30, 0],
+        [JA, '3:5', 3, 5, 0], [JA, '3:5:7', 3, 5, 7], [JA, '0:30 PM', 12, 30, 0], [JA, '3:5 PM', 15, 5, 0], [JA, '3:30:15 pm', 15, 30, 15], [JA, '3:30 午後', 15, 30, 0],
         [JA, '12時30分', 12, 30, 0], [JA, '9時5分5秒', 9, 5, 5], [JA, '15:30', 15, 30, 0],
         [KO, '오후 3:30', 15, 30, 0], [KO, '3:30 오후', 15, 30, 0], [EN, '12:05 AM', 0, 5, 0],
     ];

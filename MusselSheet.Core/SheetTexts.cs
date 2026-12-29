@@ -74,11 +74,19 @@ public sealed record SheetTexts
 
     public string MenuDeleteRows { get; init; } = "Delete {0} row(s)";
 
+    public string MenuHideRows { get; init; } = "Hide {0} row(s)";
+
+    public string MenuUnhideRows { get; init; } = "Unhide rows";
+
     public string MenuInsertColumnsLeft { get; init; } = "Insert {0} column(s) left";
 
     public string MenuInsertColumnsRight { get; init; } = "Insert {0} column(s) right";
 
     public string MenuDeleteColumns { get; init; } = "Delete {0} column(s)";
+
+    public string MenuHideColumns { get; init; } = "Hide {0} column(s)";
+
+    public string MenuUnhideColumns { get; init; } = "Unhide columns";
 
     public string MenuPasteFailed { get; init; } = "Could not paste from the menu. Press Ctrl+V to paste.";
 

@@ -109,6 +109,10 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         RunCurrentAsync(version, x => ScriptShift.Follow(x, axis, ref first, ref last), () => view.FitAsync(AxisOf(axis), first, last));
 
     [JSInvokable]
+    public Task HideAsync(string axis, int first, int last, bool hidden, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, axis, ref first, ref last), () => view.HideAsync(AxisOf(axis), first, last, hidden));
+
+    [JSInvokable]
     public Task<JsonElement> ToggleAsync(int row, int column, int version) =>
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () => SheetScriptJson.ToElement(await view.ToggleAsync(row, column).ConfigureAwait(true)));
 

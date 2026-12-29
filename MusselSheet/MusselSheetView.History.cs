@@ -23,7 +23,7 @@ public sealed partial class MusselSheetView
 
     private async Task<(bool Applied, CellRange? Target)> ApplyHistoryAsync(bool redo, bool shifts)
     {
-        var resized = false;
+        var changed = false;
         CellRange? target = null;
         using (HoldRender())
         {
@@ -37,14 +37,19 @@ public sealed partial class MusselSheetView
                     _ => null
                 };
                 target = range ?? target;
-                resized |= (entry is SizesEdited sizes) && Sheet.Resize(sizes.Changes, redo);
+                changed |= entry switch
+                {
+                    SizesEdited sizes => Sheet.Resize(sizes.Changes, redo),
+                    HiddenEdited lines => ((lines.Hidden != redo) || LeavesVisible(lines.Lines)) && Sheet.Hide(lines.Lines, lines.Hidden == redo),
+                    _ => false
+                };
                 entry = redo ? history.TakeJoinedRedo(entry) : history.TakeJoinedUndo(entry);
             }
         }
 
         // Undo or redo may have added or removed rows, so send the new sheet map before JS moves
         await SyncMapAsync().ConfigureAwait(true);
-        return (resized || (target is not null), target);
+        return (changed || (target is not null), target);
     }
 
     private async Task<CellRange?> ApplyEditAsync(CellsEdited entry, bool redo)

@@ -152,11 +152,26 @@ public sealed class NameAndTimeFormTests
         Assert.Equal(new TimeOnly(hour, minute), ReadTime("ja-JP", text));
     }
 
-    [Fact]
-    public void AOneDigitMinuteIsReadOnlyWithAMOrPM()
+    [Theory]
+    [InlineData("3:5", 3, 5, 0)]
+    [InlineData("13:5", 13, 5, 0)]
+    [InlineData("3:5:7", 3, 5, 7)]
+    [InlineData("3:05:7", 3, 5, 7)]
+    [InlineData("３：５", 3, 5, 0)]
+    [InlineData("3:5 PM", 15, 5, 0)]
+    public void OneDigitMinutesAndSecondsAreRead(string text, int hour, int minute, int second)
     {
-        Assert.Null(ReadTime("ja-JP", "3:5"));
-        Assert.Equal(new TimeOnly(15, 5), ReadTime("ja-JP", "3:5 PM"));
+        Assert.Equal(new TimeOnly(hour, minute, second), ReadTime("ja-JP", text));
+    }
+
+    [Theory]
+    [InlineData("3:")]
+    [InlineData("3:60")]
+    [InlineData("3:5:")]
+    [InlineData("3:005")]
+    public void TimesWithoutMinutesOrPastTheirRangeAreNotRead(string text)
+    {
+        Assert.Null(ReadTime("ja-JP", text));
     }
 
     [Theory]

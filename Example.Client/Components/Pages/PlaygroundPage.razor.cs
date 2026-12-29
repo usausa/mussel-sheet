@@ -26,6 +26,8 @@ public sealed partial class PlaygroundPage
 
     private bool allowResize;
 
+    private bool allowHide;
+
     private string height = "auto";
 
     private SheetMoveDirection moveAfterReturnDirection = SheetMoveDirection.Down;

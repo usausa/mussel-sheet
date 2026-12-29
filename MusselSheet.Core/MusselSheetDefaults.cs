@@ -40,6 +40,10 @@ public sealed class MusselSheetDefaults
 
     public bool? AllowResizeRows { get; set; }
 
+    public bool? AllowHideColumns { get; set; }
+
+    public bool? AllowHideRows { get; set; }
+
     public bool? FillHandleEnabled { get; set; }
 
     public SheetFillDirection? FillDirection { get; set; }

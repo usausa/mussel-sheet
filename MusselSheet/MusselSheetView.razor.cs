@@ -184,6 +184,12 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     public bool AllowResizeRows { get; set; }
 
     [Parameter]
+    public bool AllowHideColumns { get; set; }
+
+    [Parameter]
+    public bool AllowHideRows { get; set; }
+
+    [Parameter]
     public bool FillHandleEnabled { get; set; } = true;
 
     [Parameter]
@@ -557,7 +563,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     // Frozen row and column counts can also be changed on the Sheet, so sheet changes run this check too
     private void CheckView()
     {
-        var signature = String.Create(CultureInfo.InvariantCulture, $"{ShowRowHeaders}|{ShowColumnHeaders}|{ShowChanges}|{RowHeaderWidth}|{ColumnHeaderHeight}|{Height}|{Width}|{OverscanCount}|{OverscanColumnCount}|{CustomDisplay is not null}|{FrozenRows ?? Sheet.FrozenRows}|{FrozenColumns ?? Sheet.FrozenColumns}");
+        var signature = String.Create(CultureInfo.InvariantCulture, $"{ShowRowHeaders}|{ShowColumnHeaders}|{ShowChanges}|{RowHeaderWidth}|{ColumnHeaderHeight}|{Height}|{Width}|{OverscanCount}|{OverscanColumnCount}|{CustomDisplay is not null}|{FrozenRows ?? Sheet.FrozenRows}|{FrozenColumns ?? Sheet.FrozenColumns}|{AllowHideRows}|{AllowHideColumns}");
         if (!String.Equals(signature, viewSignature, StringComparison.Ordinal))
         {
             viewSignature = signature;
@@ -587,6 +593,8 @@ public sealed partial class MusselSheetView : IAsyncDisposable
         AllowDeleteColumns = defaults.AllowDeleteColumns ?? AllowDeleteColumns;
         AllowResizeColumns = defaults.AllowResizeColumns ?? AllowResizeColumns;
         AllowResizeRows = defaults.AllowResizeRows ?? AllowResizeRows;
+        AllowHideColumns = defaults.AllowHideColumns ?? AllowHideColumns;
+        AllowHideRows = defaults.AllowHideRows ?? AllowHideRows;
         FillHandleEnabled = defaults.FillHandleEnabled ?? FillHandleEnabled;
         FillDirection = defaults.FillDirection ?? FillDirection;
         AutoCompleteEnabled = defaults.AutoCompleteEnabled ?? AutoCompleteEnabled;

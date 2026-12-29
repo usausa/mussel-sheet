@@ -15,5 +15,7 @@ internal readonly record struct CellView(
     bool Covered = false,
     string? Style = null)
 {
+    public static CellView HiddenCoveredCell { get; } = new("mussel-sheet-cell mussel-sheet-covered mussel-sheet-hidden", string.Empty, null, null, null, null, null, null, false, Covered: true);
+
     public static CellView CoveredCell { get; } = new("mussel-sheet-cell mussel-sheet-covered", string.Empty, null, null, null, null, null, null, false, Covered: true);
 }

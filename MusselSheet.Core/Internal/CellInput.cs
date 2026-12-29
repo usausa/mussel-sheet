@@ -383,7 +383,7 @@ internal static partial class CellInput
     [GeneratedRegex("^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$")]
     private static partial Regex DigitsDateText();
 
-    [GeneratedRegex("^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$")]
+    [GeneratedRegex("^([0-9]{1,2}):([0-9]{1,2})(?::([0-9]{1,2}))?$")]
     private static partial Regex TimeText();
 
     [GeneratedRegex("\r\n|\n|\r")]

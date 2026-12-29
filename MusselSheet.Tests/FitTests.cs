@@ -164,6 +164,40 @@ public sealed class FitTests : BunitContext
     }
 
     [Fact]
+    public async Task ACellAndAHeaderNextToAHiddenColumnAreMeasuredWithTheLinesTheyDraw()
+    {
+        var sheet = new Sheet(1, 3);
+        sheet["B1"].Configure(static c => c.Style.Borders.Right = CellBorder.Thick);
+        sheet.Columns[1].Hidden = true;
+        Write(sheet, "A1", "text");
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.AllowResizeColumns, true).Add(x => x.AllowHideColumns, true));
+
+        await Fit(cut, Axis.Column, 0, 0);
+
+        Assert.Equal(["mussel-sheet-cell mussel-sheet-br-thick: text", "mussel-sheet-colhead-cell mussel-sheet-hidden-after: A"], Asked());
+    }
+
+    [Fact]
+    public async Task FittingWhileAnUndoHoldsTheDrawingDoesNotUseTheOldLayout()
+    {
+        var sheet = new Sheet(2, 2);
+        sheet.Columns[1].Hidden = true;
+        Write(sheet, "A1", "text");
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => cut.Instance.ClearAsync(0, 0));
+        cut.Render(p => p.Add(x => x.CellCommitted, async _ =>
+        {
+            sheet.InsertColumns(2, 2);
+            sheet.SetValue(0, 3, "added");
+            await cut.Instance.FitAsync(Axis.Column, 3, 3).ConfigureAwait(true);
+        }));
+
+        await cut.InvokeAsync(cut.Instance.UndoAsync);
+
+        Assert.Equal(["mussel-sheet-cell: added", "mussel-sheet-colhead-cell: D"], Asked());
+    }
+
+    [Fact]
     public async Task ACheckBoxIsMeasuredAsItsBoxOrItsText()
     {
         var sheet = new Sheet(2, 2);

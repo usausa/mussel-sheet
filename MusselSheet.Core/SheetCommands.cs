@@ -20,6 +20,14 @@ public static class SheetCommands
 
     public const string FillRight = "fillRight";
 
+    public const string HideRows = "hideRows";
+
+    public const string UnhideRows = "unhideRows";
+
+    public const string HideColumns = "hideColumns";
+
+    public const string UnhideColumns = "unhideColumns";
+
     public const string Today = "today";
 
     public const string CurrentTime = "currentTime";

@@ -11,6 +11,7 @@
         <MudCheckBox @bind-Value="allowRows" Label="AllowInsertRows, AllowDeleteRows" Size="Size.Small" Color="Color.Primary" Dense="true" />
         <MudCheckBox @bind-Value="allowColumns" Label="AllowInsertColumns, AllowDeleteColumns" Size="Size.Small" Color="Color.Primary" Dense="true" />
         <MudCheckBox @bind-Value="allowResize" Label="AllowResizeColumns, AllowResizeRows" Size="Size.Small" Color="Color.Primary" Dense="true" />
+        <MudCheckBox @bind-Value="allowHide" Label="AllowHideColumns, AllowHideRows" Size="Size.Small" Color="Color.Primary" Dense="true" />
     </Controls>
     <ChildContent>
         <div class="sample-grid mb-2">
@@ -108,6 +109,8 @@
                          AllowDeleteColumns="allowColumns"
                          AllowResizeColumns="allowResize"
                          AllowResizeRows="allowResize"
+                         AllowHideColumns="allowHide"
+                         AllowHideRows="allowHide"
                          MoveAfterReturnDirection="moveAfterReturnDirection"
                          ReadyEnterMode="readyEnterMode"
                          RowEndMode="rowEndMode"

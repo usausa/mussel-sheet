@@ -6,5 +6,7 @@ public sealed class SheetColumnDesign
 
     public int? Width { get; set; }
 
+    public bool? Hidden { get; set; }
+
     public string? Header { get; set; }
 }

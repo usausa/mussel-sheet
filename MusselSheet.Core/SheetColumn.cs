@@ -6,6 +6,8 @@ public sealed class SheetColumn : ISizedLine
 {
     private int? width;
 
+    private bool hidden;
+
     internal SheetColumn(Sheet sheet, int? initialWidth)
     {
         Sheet = sheet;
@@ -29,7 +31,20 @@ public sealed class SheetColumn : ISizedLine
         }
     }
 
-    public int ActualWidth => width ?? Sheet.DefaultColumnWidth;
+    public bool Hidden
+    {
+        get => hidden;
+        set
+        {
+            if (hidden != value)
+            {
+                hidden = value;
+                Sheet.NotifyLayout();
+            }
+        }
+    }
+
+    public int ActualWidth => hidden ? 0 : width ?? Sheet.DefaultColumnWidth;
 
     public string? Header
     {
@@ -50,6 +65,12 @@ public sealed class SheetColumn : ISizedLine
     {
         get => width;
         set => width = value;
+    }
+
+    bool ISizedLine.Hidden
+    {
+        get => hidden;
+        set => hidden = value;
     }
 
     int ISizedLine.ActualSize => ActualWidth;

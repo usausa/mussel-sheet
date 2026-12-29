@@ -256,6 +256,31 @@
     user-select: none;
 }
 
+/* ---- Hidden rows and columns ---- */
+
+.mussel-sheet .mussel-sheet-hidden.mussel-sheet-hidden {
+    padding: 0;
+    border: 0;
+    visibility: hidden;
+}
+
+.mussel-sheet-colhead-cell.mussel-sheet-hidden-after {
+    border-right: 3px double var(--mussel-sheet-header-color);
+}
+
+.mussel-sheet-colhead-cell.mussel-sheet-hidden-before {
+    border-left: 3px double var(--mussel-sheet-header-color);
+}
+
+.mussel-sheet-rowhead.mussel-sheet-hidden-after {
+    border-bottom: 3px double var(--mussel-sheet-header-color);
+}
+
+.mussel-sheet-rowhead.mussel-sheet-hidden-before {
+    border-top: 3px double var(--mussel-sheet-header-color);
+    line-height: calc(var(--mussel-sheet-row-h) - 7px);
+}
+
 /* ---- Dragging the edges of the headers ---- */
 
 .mussel-sheet[data-resize="col"] .mussel-sheet-colhead-cell,

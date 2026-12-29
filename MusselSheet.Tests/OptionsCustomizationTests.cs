@@ -21,6 +21,8 @@ public sealed class OptionsCustomizationTests : BunitContext
             o.Defaults.FillDirection = SheetFillDirection.Vertical;
             o.Defaults.AllowResizeColumns = true;
             o.Defaults.AllowResizeRows = true;
+            o.Defaults.AllowHideColumns = true;
+            o.Defaults.AllowHideRows = true;
         });
 
         var plain = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)));
@@ -31,6 +33,8 @@ public sealed class OptionsCustomizationTests : BunitContext
         Assert.Equal(SheetFillDirection.Vertical, plain.Instance.FillDirection);
         Assert.True(plain.Instance.AllowResizeColumns);
         Assert.True(plain.Instance.AllowResizeRows);
+        Assert.True(plain.Instance.AllowHideColumns);
+        Assert.True(plain.Instance.AllowHideRows);
         Assert.Equal(SheetValidationMode.Stay, plain.Instance.ValidationMode);
 
         var own = Render<MusselSheetView>(p => p.Add(x => x.Sheet, new Sheet(2, 2)).Add(x => x.MoveAfterReturnDirection, SheetMoveDirection.Down).Add(x => x.AllowResizeRows, false));

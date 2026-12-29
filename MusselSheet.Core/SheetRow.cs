@@ -8,6 +8,8 @@ public sealed class SheetRow : ISizedLine
 {
     private int? height;
 
+    private bool hidden;
+
     internal SheetRow(Sheet sheet, int columnCount, int? initialHeight)
     {
         Sheet = sheet;
@@ -38,7 +40,20 @@ public sealed class SheetRow : ISizedLine
         }
     }
 
-    public int ActualHeight => height ?? Sheet.DefaultRowHeight;
+    public bool Hidden
+    {
+        get => hidden;
+        set
+        {
+            if (hidden != value)
+            {
+                hidden = value;
+                Sheet.NotifyLayout();
+            }
+        }
+    }
+
+    public int ActualHeight => hidden ? 0 : height ?? Sheet.DefaultRowHeight;
 
     public string? Header
     {
@@ -63,6 +78,12 @@ public sealed class SheetRow : ISizedLine
     {
         get => height;
         set => height = value;
+    }
+
+    bool ISizedLine.Hidden
+    {
+        get => hidden;
+        set => hidden = value;
     }
 
     int ISizedLine.ActualSize => ActualHeight;

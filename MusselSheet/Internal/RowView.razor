@@ -4,7 +4,7 @@
 <div class="mussel-sheet-row" style="@RowStyle" data-r="@Row.Index" role="row" aria-rowindex="@Owner.AriaRowIndex(Row.Index)">
     @if (Owner.DrawsRowHeaders)
     {
-        <div class="mussel-sheet-rowhead" role="rowheader" aria-colindex="1">@Row.HeaderText</div>
+        <div class="@Owner.RowHeaderClass(Row.Index)" role="rowheader" aria-colindex="1">@Row.HeaderText</div>
     }
     @for (var c = 0; c < Frozen; c++)
     {

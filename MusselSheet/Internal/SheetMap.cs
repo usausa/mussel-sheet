@@ -11,6 +11,8 @@ internal sealed record SheetMap(
     IReadOnlyList<int> ColumnWidths,
     int DefaultRowHeight,
     IReadOnlyList<int> CustomRowHeights,
+    IReadOnlyList<int> HiddenRows,
+    IReadOnlyList<int> HiddenColumns,
     IReadOnlyList<InputRule> Rules,
     IReadOnlyList<IReadOnlyList<int>> Patterns,
     IReadOnlyList<int> RowPatterns,
@@ -149,10 +151,36 @@ internal static class SheetMapBuilder
             [.. sheet.Columns.Select(x => x.ActualWidth)],
             sheet.DefaultRowHeight,
             customHeights,
+            HiddenRuns(sheet.Rows),
+            HiddenRuns(sheet.Columns),
             rules,
             patterns,
             rowPatterns,
             [.. sheet.MergeAreas.SelectMany(x => new[] { x.Top, x.Left, x.Bottom, x.Right })]);
+    }
+
+    private static List<int> HiddenRuns(IReadOnlyList<ISizedLine> lines)
+    {
+        var runs = new List<int>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!lines[i].Hidden)
+            {
+                continue;
+            }
+
+            if ((i > 0) && lines[i - 1].Hidden)
+            {
+                runs[^1] = i;
+            }
+            else
+            {
+                runs.Add(i);
+                runs.Add(i);
+            }
+        }
+
+        return runs;
     }
 
     internal static List<int> RowBounds(Sheet sheet)
@@ -257,9 +285,13 @@ internal static class SheetMapBuilder
         ["menuInsertRowsAbove"] = context.Texts.MenuInsertRowsAbove,
         ["menuInsertRowsBelow"] = context.Texts.MenuInsertRowsBelow,
         ["menuDeleteRows"] = context.Texts.MenuDeleteRows,
+        ["menuHideRows"] = context.Texts.MenuHideRows,
+        ["menuUnhideRows"] = context.Texts.MenuUnhideRows,
         ["menuInsertColumnsLeft"] = context.Texts.MenuInsertColumnsLeft,
         ["menuInsertColumnsRight"] = context.Texts.MenuInsertColumnsRight,
         ["menuDeleteColumns"] = context.Texts.MenuDeleteColumns,
+        ["menuHideColumns"] = context.Texts.MenuHideColumns,
+        ["menuUnhideColumns"] = context.Texts.MenuUnhideColumns,
         ["menuPasteFailed"] = context.Texts.MenuPasteFailed,
         ["menuPasteRowsFailed"] = context.Texts.MenuPasteRowsFailed,
         ["calendarToday"] = context.Texts.CalendarToday,

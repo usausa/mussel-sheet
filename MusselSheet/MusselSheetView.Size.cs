@@ -14,8 +14,6 @@ public sealed partial class MusselSheetView
 
     private const string OneLine = "0";
 
-    private static readonly MeasureStyle HeaderStyle = new("mussel-sheet-colhead-cell");
-
     internal async Task ResizeAsync(Axis axis, int first, int last, int index, int size)
     {
         var lines = LinesOf(axis);
@@ -25,7 +23,7 @@ public sealed partial class MusselSheetView
         }
 
         var actual = Math.Max(size, MinimumOf(axis, lines[index]));
-        Resize(lines.Take(first..(last + 1)).Select(x => (x, actual)));
+        Resize(lines.Take(first..(last + 1)).Where(static x => !x.Hidden).Select(x => (x, actual)));
         await SyncMapAsync().ConfigureAwait(true);
     }
 
@@ -36,10 +34,10 @@ public sealed partial class MusselSheetView
             return;
         }
 
-        var lines = LinesOf(axis).Take(first..(last + 1)).ToArray();
+        var lines = LinesOf(axis).Take(first..(last + 1)).Where(static x => !x.Hidden).ToArray();
         var measure = new ContentMeasure(styles);
         var settingsRows = SettingsRows();
-        var blocks = lines.Select((_, i) => axis == Axis.Row ? BlocksOfRow(measure, first + i, settingsRows[first + i]) : BlocksOfColumn(measure, first + i, settingsRows)).ToArray();
+        var blocks = lines.Select(x => axis == Axis.Row ? BlocksOfRow(measure, x.Index, settingsRows[x.Index]) : BlocksOfColumn(measure, x.Index, settingsRows)).ToArray();
         if (await MeasureAsync(current, axis, measure).ConfigureAwait(true) is not { } sizes)
         {
             return;
@@ -118,7 +116,7 @@ public sealed partial class MusselSheetView
         var column = Sheet.Columns[index];
         if ((blocks.Count > 0) || !String.IsNullOrEmpty(column.Header))
         {
-            blocks.Add(measure.Add(measure.StyleOf(HeaderStyle), [column.HeaderText]));
+            blocks.Add(measure.Add(measure.StyleOf(new MeasureStyle(LayoutIsCurrent ? ColumnHeaderClass(index) : ColumnHeaderName)), [column.HeaderText]));
         }
 
         return blocks;
@@ -168,8 +166,17 @@ public sealed partial class MusselSheetView
     private int StyleWithBorders(ContentMeasure measure, MeasureCell cell)
     {
         var borders = cell.Settings.Style.Borders;
-        return measure.StyleOf(cell.Settings, cell.Patch, Sheet.GetEdges(cell.Row, cell.Column), cell.Column == 0 ? borders.Left : null, cell.Row == 0 ? borders.Top : null);
+        var edges = Sheet.GetEdges(cell.Row, cell.Column);
+        var (left, top) = (cell.Column == 0 ? borders.Left : null, cell.Row == 0 ? borders.Top : null);
+        if (hasHiddenLines && LayoutIsCurrent)
+        {
+            (edges, left, top) = LinesBeyondHidden(CellRange.Cell(cell.Row, cell.Column), edges, left, top);
+        }
+
+        return measure.StyleOf(cell.Settings, cell.Patch, edges, left, top);
     }
+
+    private bool LayoutIsCurrent => layoutVersion == Sheet.StructureVersion;
 
     private IReadOnlyList<ISizedLine> LinesOf(Axis axis) => axis == Axis.Row ? Sheet.Rows : Sheet.Columns;
 

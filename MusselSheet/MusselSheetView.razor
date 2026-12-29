@@ -19,12 +19,12 @@
                         }
                         @for (var c = 0; c < FrozenColumnCount; c++)
                         {
-                            <div class="mussel-sheet-colhead-cell" role="columnheader" aria-colindex="@AriaColumnIndex(c)" data-c="@c">@Sheet.Columns[c].HeaderText</div>
+                            <div class="@ColumnHeaderClass(c)" role="columnheader" aria-colindex="@AriaColumnIndex(c)" data-c="@c">@Sheet.Columns[c].HeaderText</div>
                         }
                         <div class="mussel-sheet-rest" role="none">
                             @for (var c = RestFirst; c <= RestLast; c++)
                             {
-                                <div class="mussel-sheet-colhead-cell" role="columnheader" aria-colindex="@AriaColumnIndex(c)" data-c="@c">@Sheet.Columns[c].HeaderText</div>
+                                <div class="@ColumnHeaderClass(c)" role="columnheader" aria-colindex="@AriaColumnIndex(c)" data-c="@c">@Sheet.Columns[c].HeaderText</div>
                             }
                         </div>
                     </div>
@@ -43,8 +43,11 @@
             }
             @for (var r = BodyFirst; r <= lastRow; r++)
             {
-                var row = Sheet.Rows[r];
-                <RowView @key="row" Owner="this" Row="row" />
+                if (DrawsRow(r))
+                {
+                    var row = Sheet.Rows[r];
+                    <RowView @key="row" Owner="this" Row="row" />
+                }
             }
             @if (BottomSpace > 0)
             {

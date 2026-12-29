@@ -23,6 +23,8 @@ const DEFAULT_OPTIONS = {
     allowDeleteColumns: false,
     allowResizeColumns: false,
     allowResizeRows: false,
+    allowHideColumns: false,
+    allowHideRows: false,
     minColumnWidth: 24,
     minRowHeight: 16,
     allowFill: true,
@@ -88,6 +90,13 @@ const COMMAND_KEYS = {
     newLine: { key: 'Enter', alt: true },
 };
 
+const HIDE_COMMANDS = {
+    hideRows: { axis: 'row', hidden: true },
+    unhideRows: { axis: 'row', hidden: false },
+    hideColumns: { axis: 'col', hidden: true },
+    unhideColumns: { axis: 'col', hidden: false },
+};
+
 const EXTEND_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 const AUTO_SCROLL_MS = 50;
@@ -129,7 +138,7 @@ const SHORT_YEAR_FIRST_DATE_TEXT = /^([0-9]{2})[/.-]([0-9]{1,2})[/.-]([0-9]{1,2}
 const YEAR_LAST_DATE_TEXT = /^([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{2}|[0-9]{4})$/;
 const YEARLESS_DATE_TEXT = /^([0-9]{1,2})[/.-]([0-9]{1,2})$/;
 const DIGITS_DATE_TEXT = /^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
-const TIME_TEXT = /^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$/;
+const TIME_TEXT = /^([0-9]{1,2}):([0-9]{1,2})(?::([0-9]{1,2}))?$/;
 const BOUND_DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const BOUND_TIME = /^[0-9]{2}:[0-9]{2}:[0-9]{2}$/;
 
@@ -1010,8 +1019,10 @@ function inDateRange(date, rule) {
 // ---- Movement rules ----
 
 export function findNext(grid, row, col, dir, skip, wrap, accept = null) {
-    let r = row;
-    let c = col;
+    const across = dir === 'left' || dir === 'right';
+    const from = grid.visibleCell?.(row, col) ?? { r: row, c: col };
+    let r = across ? from.r : row;
+    let c = across ? col : from.c;
     // Leaving a merge starts from its far edge; entering one stops at its top-left cell
     const toEdge = merge => {
         if (dir === 'down') {
@@ -1058,13 +1069,19 @@ export function findNext(grid, row, col, dir, skip, wrap, accept = null) {
             return null;
         }
 
+        if (wrap && grid.isOnEmptyLine?.(r, c)) {
+            continue;
+        }
+
         let target = { r, c };
         const merge = grid.mergeAt?.(r, c) ?? null;
         if (merge) {
             // With row wrapping, only a merge's top-left cell is a stop; its other cells are skipped
-            const anchor = r === merge.top && c === merge.left;
-            if (!anchor && wrap) {
-                continue;
+            if (wrap) {
+                const stop = mergeStop(grid, merge);
+                if (r !== stop.r || c !== stop.c) {
+                    continue;
+                }
             }
 
             target = { r: merge.top, c: merge.left };
@@ -1073,7 +1090,7 @@ export function findNext(grid, row, col, dir, skip, wrap, accept = null) {
             }
         }
 
-        if (accept && !accept(target.r, target.c)) {
+        if (grid.isHidden?.(target.r, target.c) || (accept && !accept(target.r, target.c))) {
             continue;
         }
 
@@ -1088,13 +1105,76 @@ export function findNext(grid, row, col, dir, skip, wrap, accept = null) {
 export function firstInputCell(grid) {
     for (let r = 0; r < grid.rows; r++) {
         for (let c = 0; c < grid.cols; c++) {
-            if (!grid.isDisabled(r, c)) {
-                return { r, c };
+            const stop = stopAt(grid, r, c);
+            if (stop && !grid.isDisabled(stop.r, stop.c)) {
+                return stop;
             }
         }
     }
 
-    return { r: 0, c: 0 };
+    return grid.visibleCell?.(0, 0) ?? { r: 0, c: 0 };
+}
+
+function mergeStop(grid, merge, box = null) {
+    const first = grid.visibleCell?.(merge.top, merge.left) ?? { r: merge.top, c: merge.left };
+    const inside = !box || (first.r >= box.top && first.r <= box.bottom && first.c >= box.left && first.c <= box.right);
+    return inside ? first : { r: merge.top, c: merge.left };
+}
+
+function stopAt(grid, r, c, box = null) {
+    if (grid.isHidden?.(r, c)) {
+        return null;
+    }
+
+    const merge = grid.mergeAt?.(r, c) ?? null;
+    if (!merge) {
+        return grid.isCovered?.(r, c) ? null : { r, c };
+    }
+
+    const stop = mergeStop(grid, merge, box);
+    return r === stop.r && c === stop.c ? { r: merge.top, c: merge.left } : null;
+}
+
+// ---- Hidden rows and columns ----
+
+function isEmptyLine(totals, index) {
+    return totals[index] === totals[index + 1];
+}
+
+function visibleLine(totals, index, first = 0, last = totals.length - 2) {
+    for (let i = index; i <= last; i++) {
+        if (!isEmptyLine(totals, i)) {
+            return i;
+        }
+    }
+
+    for (let i = index - 1; i >= first; i--) {
+        if (!isEmptyLine(totals, i)) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+function nextLine(totals, index, step) {
+    for (let i = index + step; i >= 0 && i < totals.length - 1; i += step) {
+        if (!isEmptyLine(totals, i)) {
+            return i;
+        }
+    }
+
+    return index;
+}
+
+function isInRuns(runs, first, last) {
+    for (let i = 0; i + 1 < runs.length; i += 2) {
+        if (runs[i] <= last && runs[i + 1] >= first) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // ---- Ranges and clipboard tables ----
@@ -1116,13 +1196,15 @@ function rangeCell(range, index, order) {
         : { r: range.top + index % height, c: range.left + Math.floor(index / height) };
 }
 
-export function nextInRange(grid, range, row, col, order, back, skip, cycle = true) {
+export function nextInRange(grid, range, row, col, order, back, skip, cycle = true, accept = null) {
     const height = range.bottom - range.top + 1;
     const width = range.right - range.left + 1;
     const count = height * width;
+    const merge = grid.mergeAt?.(row, col) ?? null;
+    const from = merge ? mergeStop(grid, merge, range) : { r: row, c: col };
     let index = order === 'row'
-        ? (row - range.top) * width + (col - range.left)
-        : (col - range.left) * height + (row - range.top);
+        ? (from.r - range.top) * width + (from.c - range.left)
+        : (from.c - range.left) * height + (from.r - range.top);
     for (let step = 1; step < count; step++) {
         index += back ? -1 : 1;
         if (!cycle && (index < 0 || index >= count)) {
@@ -1130,23 +1212,16 @@ export function nextInRange(grid, range, row, col, order, back, skip, cycle = tr
         }
         index = (index + count) % count;
         const { r, c } = rangeCell(range, index, order);
-        if (grid.isCovered?.(r, c) || grid.isPassed?.(r, c)) {
+        const stop = stopAt(grid, r, c, range);
+        if (!stop || (accept && !accept(stop.r, stop.c)) || grid.isPassed?.(stop.r, stop.c)) {
             continue;
         }
-        if (!skip || !grid.isDisabled(r, c)) {
-            return { r, c };
+        if (!skip || !grid.isDisabled(stop.r, stop.c)) {
+            return stop;
         }
     }
 
     return null;
-}
-
-function groupCells(grid, group) {
-    return {
-        isCovered: (r, c) => grid.isCovered(r, c) || grid.groupAt(r, c) !== group,
-        isPassed: (r, c) => grid.isPassed?.(r, c),
-        isDisabled: (r, c) => grid.isDisabled(r, c),
-    };
 }
 
 export function nextInGroup(grid, group, row, col, order, back, skip, cycle = true) {
@@ -1155,7 +1230,7 @@ export function nextInGroup(grid, group, row, col, order, back, skip, cycle = tr
         return null;
     }
 
-    return nextInRange(groupCells(grid, group), box, row, col, order, back, skip, cycle);
+    return nextInRange(grid, box, row, col, order, back, skip, cycle, (r, c) => grid.groupAt(r, c) === group);
 }
 
 export function firstInGroup(grid, group, order, back, skip) {
@@ -1164,15 +1239,15 @@ export function firstInGroup(grid, group, order, back, skip) {
         return null;
     }
 
-    const cells = groupCells(grid, group);
     const count = (box.bottom - box.top + 1) * (box.right - box.left + 1);
     for (let step = 0; step < count; step++) {
         const { r, c } = rangeCell(box, back ? count - 1 - step : step, order);
-        if (cells.isCovered(r, c) || cells.isPassed(r, c)) {
+        const stop = stopAt(grid, r, c, box);
+        if (!stop || grid.groupAt(stop.r, stop.c) !== group || grid.isPassed?.(stop.r, stop.c)) {
             continue;
         }
-        if (!skip || !cells.isDisabled(r, c)) {
-            return { r, c };
+        if (!skip || !grid.isDisabled(stop.r, stop.c)) {
+            return stop;
         }
     }
 
@@ -1252,8 +1327,9 @@ export function indexAt(totals, offset) {
 
 // PageUp and PageDown move by the height of the view, counting each row at its own height
 export function pageTarget(tops, row, step, height) {
-    const target = indexAt(tops, step > 0 ? tops[row] + height : Math.max(0, tops[row] - height));
-    return clamp(step > 0 ? Math.max(target, row + 1) : Math.min(target, row - 1), 0, tops.length - 2);
+    const target = visibleLine(tops, indexAt(tops, step > 0 ? tops[row] + height : Math.max(0, tops[row] - height)));
+    const next = nextLine(tops, row, step);
+    return step > 0 ? Math.max(target, next) : Math.min(target, next);
 }
 
 // Same as C# ClipboardFormat.Parse: one trailing newline is dropped, as Excel writes one
@@ -1395,12 +1471,16 @@ export function menuEntries(kind, range, size, options, editable, messages) {
         kind === 'column' ? [] : [
             options.allowInsertRows && { action: 'insertRowsAbove', label: fill(messages.menuInsertRowsAbove, rows), disabled: false },
             options.allowInsertRows && { action: 'insertRowsBelow', label: fill(messages.menuInsertRowsBelow, rows), disabled: false },
-            options.allowDeleteRows && { action: 'deleteRows', label: fill(messages.menuDeleteRows, rows), disabled: rows >= size.rows },
+            options.allowDeleteRows && { action: 'deleteRows', label: fill(messages.menuDeleteRows, rows), disabled: !(size.keepsRows ?? rows < size.rows) },
+            options.allowHideRows && { action: 'hideRows', label: fill(messages.menuHideRows, rows), disabled: !(size.keepsRows ?? rows < size.rows) },
+            options.allowHideRows && { action: 'unhideRows', label: messages.menuUnhideRows, disabled: !size.hidesRows },
         ],
         kind === 'row' ? [] : [
             options.allowInsertColumns && { action: 'insertColumnsLeft', label: fill(messages.menuInsertColumnsLeft, cols), disabled: false },
             options.allowInsertColumns && { action: 'insertColumnsRight', label: fill(messages.menuInsertColumnsRight, cols), disabled: false },
-            options.allowDeleteColumns && { action: 'deleteColumns', label: fill(messages.menuDeleteColumns, cols), disabled: cols >= size.cols },
+            options.allowDeleteColumns && { action: 'deleteColumns', label: fill(messages.menuDeleteColumns, cols), disabled: !(size.keepsCols ?? cols < size.cols) },
+            options.allowHideColumns && { action: 'hideColumns', label: fill(messages.menuHideColumns, cols), disabled: !(size.keepsCols ?? cols < size.cols) },
+            options.allowHideColumns && { action: 'unhideColumns', label: messages.menuUnhideColumns, disabled: !size.hidesCols },
         ],
         (options.menuItems ?? []).map(x => ({ action: 'app', name: x.value, label: x.text, disabled: false })),
     ];
@@ -1612,6 +1692,8 @@ export class SheetMap {
             heights[map.customRowHeights[i]] = map.customRowHeights[i + 1];
         }
         this.drawnTops = runningTotals(heights);
+        this.hiddenRows = map.hiddenRows ?? [];
+        this.hiddenCols = map.hiddenColumns ?? [];
         this.resize([]);
 
         this.merges = [];
@@ -1643,7 +1725,57 @@ export class SheetMap {
     }
 
     get isEmpty() {
-        return this.rows === 0 || this.cols === 0;
+        return this.rows === 0 || this.cols === 0 || this.drawnTops[this.rows] === 0 || this.drawnLefts[this.cols] === 0;
+    }
+
+    isHidden(r, c) {
+        const merge = this.mergeAt(r, c);
+        return merge
+            ? this.drawnTops[merge.top] === this.drawnTops[merge.bottom + 1] || this.drawnLefts[merge.left] === this.drawnLefts[merge.right + 1]
+            : this.isOnEmptyLine(r, c);
+    }
+
+    isOnEmptyLine(r, c) {
+        return isEmptyLine(this.drawnTops, r) || isEmptyLine(this.drawnLefts, c);
+    }
+
+    visibleCell(r, c) {
+        const { top, left } = (this.isHidden(r, c) ? null : this.mergeAt(r, c)) ?? { top: r, left: c };
+        return { r: Math.max(visibleLine(this.drawnTops, top), 0), c: Math.max(visibleLine(this.drawnLefts, left), 0) };
+    }
+
+    visibleIn({ top, left, bottom, right }, cell) {
+        const r = visibleLine(this.drawnTops, clamp(cell.r, top, bottom), top, bottom);
+        const c = visibleLine(this.drawnLefts, clamp(cell.c, left, right), left, right);
+        return r < 0 || c < 0 ? null : { r, c };
+    }
+
+    visibleRange(range) {
+        const first = this.visibleIn(range, { r: range.top, c: range.left });
+        if (!first) {
+            return null;
+        }
+
+        let { bottom, right } = range;
+        while (isEmptyLine(this.drawnTops, bottom)) {
+            bottom--;
+        }
+        while (isEmptyLine(this.drawnLefts, right)) {
+            right--;
+        }
+        return { top: first.r, left: first.c, bottom, right };
+    }
+
+    sizeFor({ top, left, bottom, right }) {
+        const keeps = (totals, first, last) => totals[first] > 0 || totals.at(-1) > totals[last + 1];
+        return {
+            rows: this.rows,
+            cols: this.cols,
+            keepsRows: keeps(this.drawnTops, top, bottom),
+            keepsCols: keeps(this.drawnLefts, left, right),
+            hidesRows: isInRuns(this.hiddenRows, top, bottom),
+            hidesCols: isInRuns(this.hiddenCols, left, right),
+        };
     }
 
     rule(r, c) {
@@ -2018,6 +2150,9 @@ class SheetController {
         if (replaced) {
             this.queue = this.queue.filter(k => k.call);
         }
+        if (this.map.isEmpty) {
+            this.endDrag();
+        }
         this.moveFill(shifts, replaced);
         this.moveSizes(shifts, replaced);
         if (this.map.isEmpty) {
@@ -2026,19 +2161,16 @@ class SheetController {
             if ((this.state !== COMMITTING) && (this.state !== CUSTOM)) {
                 this.finishEdit();
             }
+            if ((this.map.rows > 0) && (this.map.cols > 0)) {
+                this.followShifts(shifts);
+            }
             this.place();
             return;
         }
 
-        const moved = shiftSelection(this, shifts, this.map.rows, this.map.cols);
-        this.row = moved.row;
-        this.col = moved.col;
-        this.anchor = moved.anchor;
-        this.extent = moved.extent;
-        this.tabStartCol = moved.tabStartCol;
-        const covered = this.map.isCovered(this.row, this.col);
-        const gone = moved.lost || replaced;
-        const lost = gone || this.map.isDisabled(this.row, this.col);
+        const gone = this.followShifts(shifts) || replaced;
+        const hidden = this.map.isHidden(this.row, this.col);
+        const lost = gone || hidden || this.map.isDisabled(this.row, this.col);
         this.lostWhileWaiting ||= lost && (this.state === COMMITTING);
         this.goneWhileWaiting ||= gone && (this.state === COMMITTING);
         if (lost && this.isEditing()) {
@@ -2050,13 +2182,35 @@ class SheetController {
         this.notifyActive();
 
         // A merge added by the app can cover the active cell; it moves to the merge's top left
-        if (covered) {
+        if (this.map.isCovered(this.row, this.col)) {
             this.moveTo(this.row, this.col, { scroll: false });
             return;
         }
 
         this.place();
         this.updateSink();
+        this.leaveHidden();
+    }
+
+    followShifts(shifts) {
+        const moved = shiftSelection(this, shifts, this.map.rows, this.map.cols);
+        this.row = moved.row;
+        this.col = moved.col;
+        this.anchor = moved.anchor;
+        this.extent = moved.extent;
+        this.tabStartCol = moved.tabStartCol;
+        return moved.lost;
+    }
+
+    leaveHidden() {
+        if ((this.state !== READY) || !this.map.isHidden(this.row, this.col)) {
+            return;
+        }
+
+        const cell = { r: this.row, c: this.col };
+        const inside = this.hasRange() ? this.map.visibleIn(this.selectionRange(), cell) : null;
+        const { r, c } = inside ?? cell;
+        this.moveTo(r, c, { scroll: false, keep: inside !== null });
     }
 
     measure(axis, { styles, blocks }) {
@@ -2806,6 +2960,13 @@ class SheetController {
 
     // The browser's default action would be the pressed key's, so the command's key runs like a replayed one
     runCommand(name, repeat) {
+        if (HIDE_COMMANDS[name]) {
+            if (this.state === READY) {
+                this.hideLines(name);
+            }
+            return true;
+        }
+
         const key = COMMAND_KEYS[name];
         return key ? this.builtinKey({ key: key.key, shift: !!key.shift, ctrl: !!key.ctrl, alt: !!key.alt, repeat, replay: true }) : false;
     }
@@ -3374,7 +3535,7 @@ class SheetController {
         }
 
         const start = this.tabStartCol >= 0 ? this.tabStartCol : this.col;
-        const sameRow = next.r === this.row;
+        const sameRow = this.map.visibleCell(next.r, next.c).r === this.map.visibleCell(this.row, this.col).r;
         this.moveTo(next.r, next.c);
         if (!back && sameRow && this.opts.tabReturn && group === null && this.map.groupAt(next.r, next.c) === null) {
             this.tabStartCol = start;
@@ -3414,7 +3575,8 @@ class SheetController {
         }
 
         this.tabStartCol = -1;
-        const target = this.map.anchorOf(clamp(row, 0, this.map.rows - 1), clamp(col, 0, this.map.cols - 1));
+        const near = this.map.visibleCell(clamp(row, 0, this.map.rows - 1), clamp(col, 0, this.map.cols - 1));
+        const target = this.map.anchorOf(near.r, near.c);
         this.row = target.r;
         this.col = target.c;
         if (!keep) {
@@ -3559,7 +3721,9 @@ class SheetController {
         this.setState(READY);
         this.updateSink();
         if (target && extend) {
-            this.extendTo(target[0], target[1]);
+            const across = direction === 'left' || direction === 'right';
+            const along = direction === 'up' || direction === 'down';
+            this.extendTo(across ? this.extent.r : target[0], along ? this.extent.c : target[1]);
         } else if (target) {
             this.moveTo(target[0], target[1]);
         }
@@ -3592,6 +3756,18 @@ class SheetController {
     }
 
     select(anchor, extent, active = anchor, { scroll = true } = {}) {
+        if (!this.map.isEmpty) {
+            const from = this.clampCell(active);
+            if (this.map.isHidden(from.r, from.c)) {
+                const inside = this.map.visibleIn(this.map.expandRange(rangeOf(this.clampCell(anchor), this.clampCell(extent))), from);
+                if (!inside) {
+                    this.moveTo(from.r, from.c, { scroll });
+                    return;
+                }
+                active = inside;
+            }
+        }
+
         this.moveTo(active.r, active.c, { scroll, keep: true });
         this.anchor = this.clampCell(anchor);
         this.extent = this.clampCell(extent);
@@ -3609,26 +3785,34 @@ class SheetController {
 
     extendByKey(key) {
         let { r, c } = this.extent;
+        const start = this.map.visibleIn(rangeOf(this.anchor, this.extent), this.extent) ?? this.extent;
+        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+            c = start.c;
+        } else {
+            r = start.r;
+        }
         // From a merged corner, step from the merge's edge so the extent jumps over the whole merge
         const merge = this.map.mergeAt(r, c) ?? { top: r, left: c, bottom: r, right: c };
         switch (key) {
             case 'ArrowUp':
-                r = merge.top - 1;
+                r = nextLine(this.map.drawnTops, merge.top, -1);
                 break;
             case 'ArrowDown':
-                r = merge.bottom + 1;
+                r = nextLine(this.map.drawnTops, merge.bottom, 1);
                 break;
             case 'ArrowLeft':
-                c = merge.left - 1;
+                c = nextLine(this.map.drawnLefts, merge.left, -1);
                 break;
             case 'ArrowRight':
-                c = merge.right + 1;
+                c = nextLine(this.map.drawnLefts, merge.right, 1);
                 break;
             case 'Home':
-                c = 0;
+                r = this.extent.r;
+                c = this.map.visibleCell(0, 0).c;
                 break;
             case 'End':
-                c = this.map.cols - 1;
+                r = this.extent.r;
+                c = visibleLine(this.map.drawnLefts, this.map.cols - 1);
                 break;
             case 'PageUp':
                 r = pageTarget(this.map.rowTops, clamp(merge.top, 0, this.map.rows - 1), -1, this.pageHeight());
@@ -3636,6 +3820,14 @@ class SheetController {
             default:
                 r = pageTarget(this.map.rowTops, clamp(merge.bottom, 0, this.map.rows - 1), 1, this.pageHeight());
                 break;
+        }
+        // Hidden rows and columns at the end stay selected when there is nothing further to show
+        const held = this.extent;
+        if (isEmptyLine(this.map.drawnTops, held.r) && (r === start.r || (r >= merge.top && r <= merge.bottom))) {
+            r = held.r;
+        }
+        if (isEmptyLine(this.map.drawnLefts, held.c) && (c === start.c || (c >= merge.left && c <= merge.right))) {
+            c = held.c;
         }
         this.extendTo(r, c);
     }
@@ -3700,8 +3892,9 @@ class SheetController {
 
     placeSelection() {
         const shown = new Set();
-        if (!this.map.isEmpty && this.hasRange()) {
-            for (const piece of selectionPieces(this.selectionRange(), this.frozenRows, this.frozenCols)) {
+        const range = !this.map.isEmpty && this.hasRange() ? this.map.visibleRange(this.selectionRange()) : null;
+        if (range) {
+            for (const piece of selectionPieces(range, this.frozenRows, this.frozenCols)) {
                 this.drawSelection(this.selections[piece.pane], piece);
                 shown.add(piece.pane);
             }
@@ -3715,9 +3908,10 @@ class SheetController {
     }
 
     placeCopyRange() {
-        const range = this.copied;
+        const copied = this.copied;
         const shown = new Set();
-        if (range && !this.map.isEmpty && (range.bottom < this.map.rows) && (range.right < this.map.cols)) {
+        const range = copied && !this.map.isEmpty && (copied.bottom < this.map.rows) && (copied.right < this.map.cols) ? this.map.visibleRange(copied) : null;
+        if (range) {
             for (const piece of selectionPieces(range, this.frozenRows, this.frozenCols)) {
                 const element = this.copyRanges[piece.pane];
                 this.drawSelection(element, piece);
@@ -3737,13 +3931,12 @@ class SheetController {
     }
 
     placeHandle() {
-        const show = this.opts.allowFill && this.state === READY && !this.map.isEmpty;
-        this.handle.hidden = !show;
-        if (!show) {
+        const range = this.opts.allowFill && this.state === READY && !this.map.isEmpty ? this.map.visibleRange(this.fillSource()) : null;
+        this.handle.hidden = !range;
+        if (!range) {
             return;
         }
 
-        const range = this.fillSource();
         moveInto(this.decorLayers[paneOf(range.bottom, range.right, this.frozenRows, this.frozenCols)], this.handle);
         const box = this.map.cellBox(range.bottom, range.right);
         const style = this.handle.style;
@@ -3757,8 +3950,9 @@ class SheetController {
             : this.map.mergeAt(this.row, this.col) ?? { top: this.row, left: this.col, bottom: this.row, right: this.col };
     }
 
-    placeFillRange(range) {
+    placeFillRange(target) {
         const shown = new Set();
+        const range = target ? this.map.visibleRange(target) : null;
         if (range) {
             for (const piece of selectionPieces(range, this.frozenRows, this.frozenCols)) {
                 const element = this.fillRanges[piece.pane];
@@ -3790,7 +3984,8 @@ class SheetController {
         style.borderLeftWidth = edges.left ? '' : '0';
         style.borderBottomWidth = edges.bottom ? '' : '0';
         style.borderRightWidth = edges.right ? '' : '0';
-        const inside = this.row >= piece.top && this.row <= piece.bottom && this.col >= piece.left && this.col <= piece.right;
+        const own = this.map.mergeAt(this.row, this.col) ?? { top: this.row, left: this.col, bottom: this.row, right: this.col };
+        const inside = own.top <= piece.bottom && own.bottom >= piece.top && own.left <= piece.right && own.right >= piece.left;
         if (inside) {
             const active = this.map.cellRect(this.row, this.col);
             const x = active.x - left;
@@ -3859,10 +4054,7 @@ class SheetController {
         if (this.map.isEmpty) {
             this.frame.hidden = true;
             this.drop.hidden = true;
-            for (const piece of Object.values(this.selections)) {
-                piece.hidden = true;
-            }
-            this.handle.hidden = true;
+            this.placeSelection();
             this.placeCaps();
             this.syncNote();
             return;
@@ -3873,8 +4065,8 @@ class SheetController {
         const rect = this.map.cellRect(this.row, this.col);
         // With no headers, the frame moves inside row 1 / column A so the sheet edge does not cut it
         const box = this.map.mergeAt(this.row, this.col) ?? { top: this.row, left: this.col };
-        const edgeTop = box.top === 0 && this.map.headerHeight === 0;
-        const edgeLeft = box.left === 0 && this.map.rowHeaderWidth === 0;
+        const edgeTop = this.map.rowTops[box.top] === 0 && this.map.headerHeight === 0;
+        const edgeLeft = this.map.colLefts[box.left] === 0 && this.map.rowHeaderWidth === 0;
         this.sink.classList.toggle('mussel-sheet-edge-t', edgeTop);
         this.sink.classList.toggle('mussel-sheet-edge-l', edgeLeft);
         const frame = this.frame.style;
@@ -4110,6 +4302,7 @@ class SheetController {
     }
 
     replay() {
+        this.leaveHidden();
         const queued = this.queue;
         this.queue = [];
         for (const k of queued) {
@@ -4780,8 +4973,8 @@ class SheetController {
         }
 
         const box = this.map.mergeAt(this.row, this.col) ?? { top: this.row, left: this.col };
-        const showTop = box.top === 0 && this.frozenRows === 0 && this.map.headerHeight > 0;
-        const showLeft = box.left === 0 && this.frozenCols === 0 && this.map.rowHeaderWidth > 0;
+        const showTop = this.map.rowTops[box.top] === 0 && this.frozenRows === 0 && this.map.headerHeight > 0;
+        const showLeft = this.map.colLefts[box.left] === 0 && this.frozenCols === 0 && this.map.rowHeaderWidth > 0;
         if (!showTop && !showLeft) {
             return;
         }
@@ -4893,6 +5086,7 @@ class SheetController {
             this.setState(READY);
             this.updateSink();
             this.place();
+            this.leaveHidden();
         }
     }
 
@@ -5028,6 +5222,7 @@ class SheetController {
 
         this.send('CancelCustomEditorAsync');
         this.finishCustom();
+        this.leaveHidden();
     }
 
     finishCustom() {
@@ -5156,7 +5351,7 @@ class SheetController {
         this.closePopup();
         this.tip.hidden = true;
         const range = this.selectionRange();
-        this.menuItems = menuEntries(kind, range, { rows: this.map.rows, cols: this.map.cols }, this.opts, this.hasEditable(range), this.map.messages);
+        this.menuItems = menuEntries(kind, range, this.map.sizeFor(range), this.opts, this.hasEditable(range), this.map.messages);
         this.menuIndex = -1;
         this.renderMenu();
         this.menuOpen = true;
@@ -5319,6 +5514,12 @@ class SheetController {
                 this.sendChange('OnMenuItemAsync', entry.name, range.top, range.left, range.bottom, range.right, this.row, this.col, this.version);
                 break;
             }
+            case 'hideRows':
+            case 'unhideRows':
+            case 'hideColumns':
+            case 'unhideColumns':
+                this.hideLines(entry.action);
+                break;
             default:
                 this.changeStructure(entry.action);
                 break;
@@ -5402,6 +5603,30 @@ class SheetController {
         if (result) {
             this.select({ r: result[0], c: result[1] }, { r: result[2], c: result[3] }, { r: result[4], c: result[5] });
         }
+        this.replay();
+    }
+
+    async hideLines(name) {
+        const { axis, hidden } = HIDE_COMMANDS[name];
+        const rows = axis === 'row';
+        const range = this.selectionRange();
+        const size = this.map.sizeFor(range);
+        const possible = hidden ? (rows ? size.keepsRows : size.keepsCols) : (rows ? size.hidesRows : size.hidesCols);
+        if (!(rows ? this.opts.allowHideRows : this.opts.allowHideColumns) || !possible) {
+            return;
+        }
+
+        const [first, last] = rows ? [range.top, range.bottom] : [range.left, range.right];
+        this.clearCopy();
+        this.setState(COMMITTING);
+        this.updateSink();
+        await this.answered(this.dotnet.invokeMethodAsync('HideAsync', axis, first, last, hidden, this.version)).catch(() => { });
+        if (this.disposed) {
+            return;
+        }
+
+        this.setState(READY);
+        this.updateSink();
         this.replay();
     }
 
@@ -5638,7 +5863,11 @@ class SheetController {
             return;
         }
 
-        const at = this.cellAt(x, y);
+        let at = this.cellAt(x, y);
+        if (mode === 'fill' || mode === 'cells') {
+            at = { r: visibleLine(this.map.drawnTops, at.r), c: visibleLine(this.map.drawnLefts, at.c) };
+        }
+
         if (mode === 'fill') {
             const target = fillTarget(this.drag.source, at, this.opts.fillDirection);
             if (!sameRange(target, this.drag.target)) {
@@ -5721,7 +5950,7 @@ class SheetController {
         for (const line of this.sizes) {
             const { r, c, lost } = shifts.filter(x => x.axis === line.axis).reduce(shiftCell, { r: line.index, c: line.index });
             line.index = line.axis === 'col' ? c : r;
-            if (!lost && !replaced) {
+            if (!lost && !replaced && !isEmptyLine(line.axis === 'col' ? this.map.drawnLefts : this.map.drawnTops, line.index)) {
                 kept.push(line);
             }
         }

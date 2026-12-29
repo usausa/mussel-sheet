@@ -8,20 +8,37 @@ internal sealed class AxisLayout
 
     public int Total => offsets[^1];
 
+    public bool HasEmpty { get; private set; }
+
     public void Reset(int count, Func<int, int> sizeOf)
     {
         var values = new int[count + 1];
+        var empty = false;
         for (var i = 0; i < count; i++)
         {
-            values[i + 1] = values[i] + sizeOf(i);
+            var size = sizeOf(i);
+            values[i + 1] = values[i] + size;
+            empty |= size == 0;
         }
 
-        offsets = values;
+        (offsets, HasEmpty) = (values, empty);
     }
 
     public int Start(int index) => offsets[index];
 
     public int End(int index) => offsets[index + 1];
+
+    public bool IsEmpty(int index) => offsets[index] == offsets[index + 1];
+
+    public int LastEmptyAfter(int index)
+    {
+        while ((index + 1 < Count) && IsEmpty(index + 1))
+        {
+            index++;
+        }
+
+        return index;
+    }
 
     public int IndexAt(int position)
     {
@@ -53,6 +70,19 @@ internal sealed class AxisLayout
 
         var first = IndexAt(start);
         var last = IndexAt(start + Math.Max(length, 1) - 1);
-        return (Math.Max(0, first - overscan), Math.Min(Count - 1, last + overscan));
+        return HasEmpty
+            ? (Outward(first, overscan, -1), Outward(last, overscan, 1))
+            : (Math.Max(0, first - overscan), Math.Min(Count - 1, last + overscan));
+    }
+
+    private int Outward(int index, int count, int step)
+    {
+        while ((count > 0) && (index + step >= 0) && (index + step < Count))
+        {
+            index += step;
+            count -= IsEmpty(index) ? 0 : 1;
+        }
+
+        return index;
     }
 }
