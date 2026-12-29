@@ -88,8 +88,9 @@ internal sealed class TrackedRows
         return bottom < 0 ? null : (top, bottom);
     }
 
-    public bool OnInserted(Sheet sheet, int index, int count, ICollection<SheetRow>? joined)
+    public bool OnInserted(Sheet sheet, int index, int count, int? inheritedFrom, ICollection<SheetRow>? joined, out SheetRow? neighbor)
     {
+        neighbor = null;
         if (IsAll)
         {
             for (var r = index; r < index + count; r++)
@@ -127,13 +128,21 @@ internal sealed class TrackedRows
         LeaveEmpty();
         var above = index > 0 ? sheet.Rows[index - 1] : null;
         var below = index + count < sheet.RowCount ? sheet.Rows[index + count] : null;
-        if (!TakesNextTo(sheet, above) && ((below is null) || (below.Index != span.Top) || !TakesNextTo(sheet, below)))
+        if (TakesNextTo(sheet, above))
+        {
+            neighbor = above;
+        }
+        else if ((below is not null) && (below.Index == span.Top) && TakesNextTo(sheet, below))
+        {
+            neighbor = below;
+        }
+        else
         {
             return false;
         }
 
         Join(sheet, index, count, joined);
-        return false;
+        return !sheet.Rows[index].WasRemoved && ((inheritedFrom is not { } source) || !Contains(sheet, sheet.Rows[source]));
     }
 
     // Only the undo history keeps a removed row alive, so the rows it lets go of are not held here

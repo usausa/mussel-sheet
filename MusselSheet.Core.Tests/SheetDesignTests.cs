@@ -186,6 +186,22 @@ public sealed class SheetDesignTests
         Assert.Equal(value, copy.GetValue<double>(0, 0));
     }
 
+    [Theory]
+    [InlineData(1E+10f)]
+    [InlineData(1234567890f)]
+    [InlineData(100000000f)]
+    [InlineData(-2.5E+20f)]
+    public void LargeFloatsAreSavedAsNumbersThatReadBackAsTheSameValue(float value)
+    {
+        var sheet = new Sheet(1, 1);
+        sheet.SetValue(0, 0, value);
+
+        var copy = Sheet.FromDesign(SheetDesignJson.Read(SheetDesignJson.Write(sheet.ToDesign(includeValues: true))));
+
+        Assert.IsType<decimal>(copy.GetValue(0, 0));
+        Assert.Equal(value, copy.GetValue<float>(0, 0));
+    }
+
     [Fact]
     public void DoublesAndFloatsThatADecimalCannotHoldAreSavedAsText()
     {

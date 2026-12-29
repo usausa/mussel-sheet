@@ -265,20 +265,20 @@ public sealed partial class Sheet
         }
 
         var isResult = IsResult(values);
-        List<CellRange>? joined = null;
+        List<(CellRange Range, bool ReadOnly)>? joined = null;
         foreach (var computation in computations.ToArray())
         {
-            if (computation.OnSheetChanged(e, values, isResult) is { } range)
+            if (computation.OnSheetChanged(e, values, isResult) is { } rows)
             {
-                (joined ??= []).Add(range);
+                (joined ??= []).Add(rows);
             }
         }
 
         if (joined is not null)
         {
-            foreach (var range in joined)
+            foreach (var (range, readOnly) in joined)
             {
-                Configure(range, static c => c.ReadOnly = true);
+                Configure(range, readOnly ? static c => c.ReadOnly = true : static c => c.ReadOnly = false);
             }
         }
 

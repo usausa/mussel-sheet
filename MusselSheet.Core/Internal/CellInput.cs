@@ -139,9 +139,9 @@ internal static partial class CellInput
     public static string? Check(string text, ResolvedCellSettings settings, InputContext context, out object? value, out bool converted, Func<object?, object?>? correct = null) =>
         Check(text, settings, context, out value, out converted, out _, correct);
 
-    public static string? Check(string text, ResolvedCellSettings settings, InputContext context, out object? value, out bool converted, out bool omitsYear, Func<object?, object?>? correct = null)
+    public static string? Check(string text, ResolvedCellSettings settings, InputContext context, out object? value, out bool converted, out bool omitsYear, Func<object?, object?>? correct = null, string? item = null)
     {
-        converted = TryConvert(text, settings, context, out value, out var error, out omitsYear);
+        converted = TryConvert(text, settings, context, out value, out var error, out omitsYear, item);
         if (converted && (correct is not null))
         {
             var corrected = correct(value);
@@ -160,7 +160,7 @@ internal static partial class CellInput
     public static bool TryConvert(string text, ResolvedCellSettings settings, InputContext context, out object? value, out string? error) =>
         TryConvert(text, settings, context, out value, out error, out _);
 
-    public static bool TryConvert(string text, ResolvedCellSettings settings, InputContext context, out object? value, out string? error, out bool omitsYear)
+    public static bool TryConvert(string text, ResolvedCellSettings settings, InputContext context, out object? value, out string? error, out bool omitsYear, string? item = null)
     {
         value = null;
         error = null;
@@ -197,9 +197,9 @@ internal static partial class CellInput
                 error = context.Texts.Check;
                 return false;
             case CellKind.List:
-                return TryMatchItem(text, settings.Items, context.Texts, out value, out error);
+                return TryMatchItem(text, item, settings.Items, context.Texts, out value, out error);
             case CellKind.AutoComplete:
-                value = FindItem(text, settings.Items) ?? text;
+                value = FindItem(text, item, settings.Items) ?? text;
                 return true;
             default:
                 value = text;
@@ -542,7 +542,7 @@ internal static partial class CellInput
         return true;
     }
 
-    private static bool TryMatchItem(string text, IReadOnlyList<CellListItem> items, SheetTexts texts, out object? value, out string? error)
+    private static bool TryMatchItem(string text, string? picked, IReadOnlyList<CellListItem> items, SheetTexts texts, out object? value, out string? error)
     {
         value = null;
         error = null;
@@ -552,7 +552,7 @@ internal static partial class CellInput
             return true;
         }
 
-        value = FindItem(text, items);
+        value = FindItem(text, picked, items);
         if (value is null)
         {
             error = texts.List;
@@ -562,7 +562,7 @@ internal static partial class CellInput
         return true;
     }
 
-    private static string? FindItem(string text, IReadOnlyList<CellListItem> items)
+    private static string? FindItem(string text, string? picked, IReadOnlyList<CellListItem> items)
     {
         if (items.Count == 0)
         {
@@ -570,15 +570,38 @@ internal static partial class CellInput
         }
 
         var halfwidth = ToHalfwidth(text);
+        string? shown = null;
+        string? valued = null;
         foreach (var item in items)
         {
-            if (SameText(ToHalfwidth(item.Value), halfwidth) || SameText(ToHalfwidth(item.DisplayText), halfwidth))
+            var isShown = SameText(ToHalfwidth(item.DisplayText), halfwidth);
+            if (!isShown && ((item.Text is null) || !SameText(ToHalfwidth(item.Value), halfwidth)))
+            {
+                continue;
+            }
+
+            if ((isShown && (picked is null)) || String.Equals(item.Value, picked, StringComparison.Ordinal))
             {
                 return item.Value;
             }
+
+            if (isShown)
+            {
+                shown ??= item.Value;
+            }
+            else
+            {
+                valued ??= item.Value;
+            }
         }
 
-        return null;
+        return shown ?? valued;
+    }
+
+    public static CellListItem? FindShown(string text, IReadOnlyList<CellListItem> items)
+    {
+        var halfwidth = ToHalfwidth(text);
+        return items.FirstOrDefault(x => SameText(ToHalfwidth(x.DisplayText), halfwidth));
     }
 
     // Letter by letter in lower case; the browser lowers each letter the same way

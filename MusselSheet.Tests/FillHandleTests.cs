@@ -1,5 +1,6 @@
 namespace MusselSheet;
 
+using System.Globalization;
 using System.Text.Json;
 
 using MusselSheet.Internal;
@@ -109,6 +110,98 @@ public sealed class FillHandleTests : BunitContext
 
         await cut.InvokeAsync(cut.Instance.UndoAsync);
         Assert.All(sheet.Range("A2:D3").GetValues().SelectMany(x => x), Assert.Null);
+    }
+
+    [Theory]
+    [InlineData(CellKind.List)]
+    [InlineData(CellKind.AutoComplete)]
+    public async Task ItemsAreCopiedUnlessTheirTextsContinue(CellKind kind)
+    {
+        CellListItem[] progress = [new("1", "未着手"), new("2", "進行中"), new("3", "完了")];
+        CellListItem[] months = [.. Enumerable.Range(1, 12).Select(static x => new CellListItem((100 - x).ToString(CultureInfo.InvariantCulture), $"{x}月"))];
+        CellListItem[] sizes = ["10", "20", "30"];
+
+        Assert.Equal(["未着手", "未着手", "未着手"], await Fill(progress, "1"));
+        Assert.Equal(["11月", "12月", "10月"], await Fill(months, "90"));
+        Assert.Equal(["9月", "11月", "7月"], await Fill(months, "97", "95", "93"));
+        Assert.Equal(["10", "10", "10"], await Fill(sizes, "10"));
+        Assert.Equal(["30", "20", "10"], await Fill(sizes, "10", "20"));
+        Assert.Equal(["20", "10", "20"], await Fill(sizes, "20", "10"));
+
+        async Task<string[]> Fill(CellListItem[] items, params string[] values)
+        {
+            var sheet = new Sheet(values.Length + 3, 1);
+            sheet.Range("A:A").Configure(c =>
+            {
+                c.Kind = kind;
+                c.Items = items;
+            });
+            sheet.SetValues(0, 0, [.. values.Select(static x => new object?[] { x })]);
+            var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
+            await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 0, values.Length - 1, 0, 0, 0, values.Length + 2, 0, false)).ConfigureAwait(true);
+            Assert.All(Enumerable.Range(0, sheet.RowCount), x => Assert.Null(sheet.GetError(x, 0)));
+            return [.. Enumerable.Range(values.Length, 3).Select(x => sheet.GetText(x, 0))];
+        }
+    }
+
+    [Fact]
+    public async Task ATextThatIsNoItemContinuesAsItIsTyped()
+    {
+        var sheet = new Sheet(6, 3);
+        sheet.Range("A:C").Configure(static c =>
+        {
+            c.Kind = CellKind.AutoComplete;
+            c.Items = [new CellListItem("7", "3月"), new CellListItem("8", "5月"), new CellListItem("A-3", "倉庫"), new CellListItem("9", "A-3"), new CellListItem("A-4", "棚")];
+        });
+        sheet.Range("C:C").Configure(static c => c.Kind = CellKind.List);
+        sheet.SetValues(0, 0, [["7", "A-1", "9"], ["4月", "A-2", "未登録1"]]);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
+
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 0, 1, 2, 0, 0, 3, 2, false));
+
+        Assert.Equal([["8", "9", "9"], ["6月", "A-4", "未登録1"]], sheet.Range("A3:C4").GetValues());
+        Assert.NotNull(sheet.GetError(3, 2));
+    }
+
+    [Fact]
+    public async Task AListWithoutItemsContinuesASeries()
+    {
+        var sheet = new Sheet(4, 1);
+        sheet.Range("A:A").Configure(static c => c.Kind = CellKind.List);
+        sheet.SetValues(0, 0, [["A-1"], ["A-2"]]);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
+
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 0, 1, 0, 0, 0, 3, 0, false));
+
+        Assert.Equal([["A-3"], ["A-4"]], sheet.Range("A3:A4").GetValues());
+    }
+
+    [Fact]
+    public async Task ASeriesIsLookedUpInTheItemsOfEachTarget()
+    {
+        var sheet = new Sheet(4, 2);
+        CellListItem[] months = [new("a", "1月"), new("b", "2月"), new("c", "3月")];
+        sheet.Range("A1:B2").Configure(c =>
+        {
+            c.Kind = CellKind.List;
+            c.Items = months;
+        });
+        sheet.Range("A3").Configure(static c =>
+        {
+            c.Kind = CellKind.List;
+            c.Items = [new CellListItem("x", "3月"), new CellListItem("y", "1月")];
+        });
+        sheet.Range("A4").Configure(static c =>
+        {
+            c.Kind = CellKind.List;
+            c.Items = [new CellListItem("x", "3月"), new CellListItem("y", "2月")];
+        });
+        sheet.SetValues(0, 0, [["a", "a"], ["b", "b"]]);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
+
+        await cut.InvokeAsync(() => cut.Instance.AutoFillAsync(0, 0, 1, 1, 0, 0, 3, 1, false));
+
+        Assert.Equal([["x", "3月"], ["y", "2月"]], sheet.Range("A3:B4").GetValues());
     }
 
     [Fact]

@@ -4,8 +4,8 @@ using MusselSheet.Internal;
 
 public sealed partial class MusselSheetView
 {
-    internal Task<CommitResult> CommitAsync(int row, int column, string text, bool optimistic, bool advance = false) =>
-        CommitCoreAsync(row, column, text, optimistic, CellChangeReason.Input, advance);
+    internal Task<CommitResult> CommitAsync(int row, int column, string text, bool optimistic, bool advance = false, string? item = null) =>
+        CommitCoreAsync(row, column, text, optimistic, CellChangeReason.Input, advance, item);
 
     // Delete clears without validation, same as Excel
     internal Task<CommitResult> ClearAsync(int row, int column) =>
@@ -23,6 +23,9 @@ public sealed partial class MusselSheetView
     }
 
     internal string GetEditText(int row, int column) => IsInSheet(row, column) ? Sheet.GetEditText(row, column) : string.Empty;
+
+    internal string? GetItem(int row, int column) =>
+        IsInSheet(row, column) ? CellText.ItemOf(Sheet.GetValue(row, column), Sheet.GetSettings(row, column), Sheet.Culture)?.Value : null;
 
     // A newer request cancels the previous one, which then returns null
     internal async Task<IReadOnlyList<string>?> GetSuggestionsAsync(int row, int column, string text)
@@ -57,27 +60,37 @@ public sealed partial class MusselSheetView
         }
     }
 
-    private Task<CommitResult> CommitCoreAsync(int row, int column, string text, bool optimistic, CellChangeReason reason, bool advance = false)
+    private Task<CommitResult> CommitCoreAsync(int row, int column, string text, bool optimistic, CellChangeReason reason, bool advance = false, string? item = null)
     {
         if (!IsEditable(row, column))
         {
             return Task.FromResult(Rejected);
         }
 
-        var draft = reason is CellChangeReason.ClearContents or CellChangeReason.Cut ? CommitDraft.Clear : Draft(row, column, text);
+        var draft = reason is CellChangeReason.ClearContents or CellChangeReason.Cut ? CommitDraft.Clear : Draft(row, column, text, item);
         return ApplyAsync(row, column, draft, optimistic, reason, null, advance);
     }
 
-    private CommitDraft Draft(int row, int column, string text)
+    private CommitDraft Draft(int row, int column, string text, string? item)
     {
         var settings = Sheet.GetSettings(row, column);
+        var current = CellText.ItemOf(Sheet.GetValue(row, column), settings, Sheet.Culture)?.Value;
+        if ((item is null) && (current is not null) && String.Equals(text, Sheet.GetEditText(row, column), StringComparison.Ordinal))
+        {
+            item = current;
+        }
+
         var context = InputContext;
         var normalized = CellInput.Normalize(text, settings, context.Reading);
         var corrected = false;
-        var error = CellInput.Check(normalized, settings, context, out var value, out var converted, out var omitsYear, settings.Corrector is null ? null : Correct);
+        var error = CellInput.Check(normalized, settings, context, out var value, out var converted, out var omitsYear, settings.Corrector is null ? null : Correct, item);
         var checkedText = corrected ? CellText.Edit(value, settings, Sheet.Culture, context.Reading) : normalized;
         error ??= RunValidator(settings, row, column, value, checkedText);
         error ??= BindingError(row, column, value);
+        if ((current is not null) && !corrected && (value is string same) && String.Equals(same, current, StringComparison.Ordinal))
+        {
+            value = Sheet.GetValue(row, column);
+        }
 
         // A year-less date or a corrected value drops the typed text, so re-editing shows the full value
         var yearless = (settings.Kind == CellKind.Date) && converted && omitsYear;

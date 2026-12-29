@@ -148,6 +148,7 @@ public sealed partial class Sheet
 
     internal void TakeColumns(int index, int count, IReadOnlyList<SettingsRule> rules, IReadOnlyList<CellRange> mergedRanges, Dictionary<SheetRow, CellData?[]> removed)
     {
+        var columns = columnList.GetRange(index, count);
         columnList.RemoveRange(index, count);
         foreach (var row in rowList)
         {
@@ -167,7 +168,7 @@ public sealed partial class Sheet
         Reindex();
         settings.Replace(rules);
         ReplaceMerges(mergedRanges);
-        Raise(new SheetChangedEventArgs(SheetChangeKind.ColumnsDeleted, null, index, count));
+        Raise(new SheetChangedEventArgs(SheetChangeKind.ColumnsDeleted, null, index, count) { RemovedColumns = columns, RemovedCells = removed });
     }
 
     // Counted after the insertion: the row above, or the shifted old first row when inserting at the top

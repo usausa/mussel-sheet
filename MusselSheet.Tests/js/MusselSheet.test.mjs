@@ -1292,6 +1292,33 @@ test('the current list item is found whatever the width of the text', () => {
     assert.equal(currentItem(items, ' tokyo '), 1);
 });
 
+test('the text an item shows is found before the value of another item', () => {
+    const swapped = items(['8', '10'], ['10', '8'], ['20', '30'], ['40', '40']);
+    assert.equal(currentItem(swapped, '10'), 0);
+    assert.equal(currentItem(swapped, '8'), 1);
+    assert.equal(currentItem(swapped, '20'), 2);
+    assert.equal(currentItem(swapped, '40'), 3);
+    for (const kind of ['list', 'autocomplete']) {
+        const rule = { kind, items: items(['long', 'a'], ['a', 'b']), maxLength: 1 };
+        assert.equal(checkInput(rule, 'a', messages).ok, false);
+        assert.equal(checkInput(rule, 'b', messages).ok, true);
+    }
+});
+
+test('a picked item is checked by its own value only while the text is its own', () => {
+    const names = items(['long', 'Tanaka'], ['2', 'Tanaka'], ['3', 'Suzuki']);
+    for (const kind of ['list', 'autocomplete']) {
+        const rule = { kind, items: names, maxLength: 1 };
+        assert.equal(checkInput(rule, 'Tanaka', messages).ok, false);
+        assert.equal(checkInput(rule, 'Tanaka', messages, undefined, '2').ok, true);
+        assert.equal(checkInput(rule, 'Tanaka', messages, undefined, '3').ok, false);
+    }
+    assert.equal(currentItem(names, 'Tanaka', '2'), 1);
+    assert.equal(currentItem(names, 'Tanaka', '3'), 0);
+    assert.equal(currentItem(names, 'Suzuki', '2'), 2);
+    assert.equal(currentItem(items(['10', '8'], ['8', '10']), '10', '9'), 1);
+});
+
 test('suggestions match letter by letter in lower case and trim the same as the commit', () => {
     const greek = items(['x', 'οδοσ'], ['y', 'οδος']);
     assert.deepEqual(filterItems(greek, 'ΟΔΟΣ').map(x => x.text), ['οδοσ']);

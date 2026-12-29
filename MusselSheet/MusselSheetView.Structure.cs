@@ -217,7 +217,8 @@ public sealed partial class MusselSheetView
         var (merges, mergesBefore) = MergesToPut(entry, Axis.Row, index, entry.Rows.Count);
         (entry.RulesWith, entry.RulesWithout, entry.Present) = (rules, before, true);
         (entry.MergesWith, entry.MergesWithout) = (merges, mergesBefore);
-        OwnStructure(() => Sheet.PutRows(index, entry.Rows, rules, merges));
+        var source = SourceOf(entry, index, entry.Rows.Count, Sheet.RowCount);
+        OwnStructure(() => Sheet.PutRows(index, entry.Rows, rules, merges, source));
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
@@ -383,18 +384,19 @@ public sealed partial class MusselSheetView
             return [.. with, .. RangeTransform.Insert([.. current.Skip(without.Count)], axis, index, count, false, null)];
         }
 
-        int? source = entry.InheritFromNext ? index + count : index - 1;
+        var source = SourceOf(entry, index, count, total);
+        return RangeTransform.Insert(current, axis, index, count, source is not null, source);
+    }
+
+    private static int? SourceOf(StructureEdited entry, int index, int count, int total)
+    {
+        var source = entry.InheritFromNext ? index + count : index - 1;
         if ((source < 0) || (source >= total + count))
         {
             source = entry.InheritFromNext ? index - 1 : index + count;
         }
 
-        if ((source < 0) || (source >= total + count))
-        {
-            source = null;
-        }
-
-        return RangeTransform.Insert(current, axis, index, count, source is not null, source);
+        return (source < 0) || (source >= total + count) ? null : source;
     }
 
     private List<SettingsRule> RulesToTake(StructureEdited entry, Axis axis, int index, int count)

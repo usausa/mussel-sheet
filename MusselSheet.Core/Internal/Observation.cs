@@ -114,7 +114,7 @@ internal sealed class Observation
     // The cache may have been made during the insert, before the rows joined
     public void OnRowsInserted(Sheet sheet, int index, int count)
     {
-        rows?.OnInserted(sheet, index, count, null);
+        rows?.OnInserted(sheet, index, count, null, null, out _);
         cachedVersion = -1;
     }
 

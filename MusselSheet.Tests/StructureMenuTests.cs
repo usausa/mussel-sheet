@@ -1,5 +1,7 @@
 namespace MusselSheet;
 
+using System.Collections.ObjectModel;
+
 public sealed class StructureMenuTests : BunitContext
 {
     public StructureMenuTests()
@@ -555,6 +557,142 @@ public sealed class StructureMenuTests : BunitContext
         Assert.Equal("もも", sheet.GetValue(1, 0));
     }
 
+    [Fact]
+    public async Task RestoredCellsKeepTheirErrorMarksWhileThePropertyIsUnchanged()
+    {
+        var sheet = FormSheet();
+        var target = new Stock { Quantity = 10m };
+        using var binding = sheet.Bind(target).Cell("B2", static x => x.Quantity);
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => cut.Instance.PasteTextAsync(new CellRange(1, 1, 1, 1), "12個"));
+        var pasted = Read();
+
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 1);
+        await Undo(cut, false);
+        var row = Read();
+        await Change(cut, "deleteColumns", new CellRange(0, 1, 3, 1), 0, 1);
+        await Undo(cut, false);
+        var column = Read();
+        await Undo(cut, true);
+        target.Quantity = 20m;
+        await Undo(cut, false);
+        var changed = Read();
+
+        Assert.Equal(("12個", JapaneseTexts.Default.Number), pasted);
+        Assert.Equal(pasted, row);
+        Assert.Equal(pasted, column);
+        Assert.Equal((20m, null), changed);
+
+        (object? Value, string? Error) Read() => (sheet.GetValue(1, 1), sheet.GetError(1, 1));
+    }
+
+    [Fact]
+    public async Task RestoredRowsOfAListKeepTheirErrorMarksWhileThePropertyIsUnchanged()
+    {
+        var sheet = FormSheet();
+        var target = new Warehouse { Stocks = { new Stock { Name = "りんご", Quantity = 10m }, new Stock { Name = "みかん", Quantity = 5m } } };
+        using var binding = sheet.Bind(target).Rows("A2:B3", static x => x.Stocks, static rows => rows
+            .Column("A", static x => x.Name)
+            .Column("B", static x => x.Quantity));
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => cut.Instance.PasteTextAsync(new CellRange(1, 1, 2, 1), "12個\r\n100"));
+        var pasted = Read();
+
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 1);
+        await Undo(cut, false);
+        var row = Read();
+        await Change(cut, "deleteColumns", new CellRange(0, 1, 3, 1), 0, 1);
+        await Undo(cut, false);
+        var column = Read();
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 1);
+        await Change(cut, "deleteColumns", new CellRange(0, 1, 2, 1), 0, 1);
+        await Undo(cut, false);
+        await Undo(cut, false);
+        var both = Read();
+        await Undo(cut, true);
+        target.Removed!.Quantity = 20m;
+        await Undo(cut, false);
+        var changed = Read();
+
+        Assert.Equal(("12個", JapaneseTexts.Default.Number, 100m), pasted);
+        Assert.Equal(pasted, row);
+        Assert.Equal(pasted, column);
+        Assert.Equal(pasted, both);
+        Assert.Equal((20m, null, 100m), changed);
+
+        (object? Value, string? Error, object? Next) Read() => (sheet.GetValue(1, 1), sheet.GetError(1, 1), sheet.GetValue(2, 1));
+    }
+
+    [Fact]
+    public async Task ErrorMarksComeBackWhenOtherColumnsAndRowsWereRemovedBetween()
+    {
+        var sheet = new Sheet(4, 4);
+        sheet.Range("B:C").Configure(static c => c.Kind = CellKind.Number);
+        var target = new Warehouse { Stocks = { new Stock { Quantity = 10m, Spare = 3m }, new Stock { Quantity = 5m } } };
+        var single = new Stock { Quantity = 7m };
+        using var list = sheet.Bind(target).Rows("A2:D3", static x => x.Stocks, static rows => rows
+            .Column("C", static x => x.Spare)
+            .Column("B", static x => x.Quantity));
+        using var cell = sheet.Bind(single).Cell("B1", static x => x.Quantity);
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => cut.Instance.PasteTextAsync(new CellRange(0, 1, 1, 2), "7個\t\r\n12個\t3個"));
+        var pasted = sheet.Range("B1:C2").GetValues();
+
+        await Change(cut, "deleteColumns", new CellRange(0, 1, 3, 1), 0, 1);
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 0);
+        await Undo(cut, false);
+        var next = (sheet.GetValue(1, 1), sheet.GetError(1, 1));
+        await Change(cut, "deleteColumns", new CellRange(0, 1, 3, 1), 0, 1);
+        await Change(cut, "deleteRows", new CellRange(0, 0, 1, 1), 0, 0);
+        for (var i = 0; i < 3; i++)
+        {
+            await Undo(cut, false);
+        }
+
+        Assert.Equal([["7個", null], ["12個", "3個"]], pasted);
+        Assert.Equal(("3個", JapaneseTexts.Default.Number), next);
+        Assert.Equal(pasted, sheet.Range("B1:C2").GetValues());
+        Assert.All([(0, 1), (1, 1), (1, 2)], x => Assert.Equal(JapaneseTexts.Default.Number, sheet.GetError(x.Item1, x.Item2)));
+    }
+
+    [Fact]
+    public async Task ARestoredCellWithoutAnErrorMarkShowsItsProperty()
+    {
+        var sheet = FormSheet();
+        var target = new Stock { Quantity = 10m };
+        using var binding = sheet.Bind(target).Cell("B2", static x => x.Quantity);
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => sheet.SetValue(1, 1, "未定"));
+
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 1);
+        await Undo(cut, false);
+
+        Assert.Equal(10m, sheet.GetValue(1, 1));
+    }
+
+    [Fact]
+    public async Task AChangeMadeByTheAppWhileARowIsRemovedIsShownWhenItComesBack()
+    {
+        var sheet = FormSheet();
+        var target = new Warehouse { Stocks = { new Stock { Name = "りんご", Quantity = 10m } } };
+        target.Stocks.CollectionChanged += (_, e) =>
+        {
+            if (e.OldItems?[0] is Stock stock)
+            {
+                stock.Quantity = 0m;
+            }
+        };
+        using var binding = sheet.Bind(target).Rows("A2:B3", static x => x.Stocks, static rows => rows.Column("B", static x => x.Quantity));
+        var cut = RenderSheet(sheet);
+        await cut.InvokeAsync(() => cut.Instance.PasteTextAsync(new CellRange(1, 1, 1, 1), "12個"));
+
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 1), 1, 1);
+        await Undo(cut, false);
+
+        Assert.Equal(0m, sheet.GetValue(1, 1));
+        Assert.Null(sheet.GetError(1, 1));
+    }
+
     private static Sheet FormSheet()
     {
         var sheet = new Sheet(4, 2);
@@ -585,4 +723,25 @@ public sealed class StructureMenuTests : BunitContext
             .Add(x => x.AllowDeleteRows, true)
             .Add(x => x.AllowInsertColumns, true)
             .Add(x => x.AllowDeleteColumns, true));
+
+    private sealed class Warehouse
+    {
+        public Warehouse()
+        {
+            Stocks.CollectionChanged += (_, e) => Removed = e.OldItems?[0] as Stock ?? Removed;
+        }
+
+        public ObservableCollection<Stock> Stocks { get; } = [];
+
+        public Stock? Removed { get; private set; }
+    }
+
+    private sealed class Stock
+    {
+        public string? Name { get; set; }
+
+        public decimal? Quantity { get; set; }
+
+        public decimal? Spare { get; set; }
+    }
 }

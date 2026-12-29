@@ -4557,7 +4557,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"dropped":["ready",""],"after":["ready","",1],"commits":[[1,0,"def",false,false,null,2]]}""", result);
+        Assert.Equal("""{"dropped":["ready",""],"after":["ready","",1],"commits":[[1,0,"def",false,false,null,null,2]]}""", result);
     }
 
     [Fact]
@@ -4644,7 +4644,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"replayed":["input","7"],"fills":[[4,1,5,1,"x",null,1]]}""", result);
+        Assert.Equal("""{"replayed":["input","7"],"fills":[[4,1,5,1,"x",4,1,null,null,1]]}""", result);
     }
 
     [Fact]
@@ -4824,6 +4824,150 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     }
 
     [Fact]
+    public async Task ItemsThatShowTheSameTextAreSentByThePickedOne()
+    {
+        var sample = await OpenAsync("playground", "server");
+        await sample.AttachScriptAsync(10, ["list", "autocomplete"], "wait");
+
+        var result = await sample.Page.EvaluateAsync<string>(
+            """
+            async () => {
+                const { controller, sink, map, answer, calls, callsOf } = window.script;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+                const key = (name, options = {}) => sink.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options }));
+                const type = text => {
+                    sink.value = text;
+                    sink.setSelectionRange(text.length, text.length);
+                    sink.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: text.at(-1), bubbles: true }));
+                };
+                const focused = () => [...document.querySelectorAll('.script-harness .mussel-sheet-item')].findIndex(x => x.classList.contains('mussel-sheet-focus'));
+                const items = [{ value: '101', text: 'Tanaka' }, { value: '102', text: 'Tanaka' }, { value: '103', text: 'Suzuki' }];
+                const filled = map(10);
+                filled.rules = ['list', 'autocomplete'].map(kind => ({ kind, disabled: false, policy: 'stay', items }));
+                controller.setMap(filled, [], 1);
+                controller.opts.autoComplete = true;
+                const open = async (row, text, held) => {
+                    controller.moveTo(row, 0);
+                    key('ArrowDown', { altKey: true });
+                    answer('GetEditTextAsync', text);
+                    await settle();
+                    const before = focused();
+                    answer('GetItemAsync', held);
+                    await settle();
+                    return [before, focused()];
+                };
+                const sent = async (response = { ok: true, error: null, stored: true }) => {
+                    const last = callsOf('CommitAsync').at(-1);
+                    answer('CommitAsync', response);
+                    await settle();
+                    return [last[0], last[2], last[5]];
+                };
+                const result = {};
+
+                result.held = await open(1, 'Tanaka', '102');
+                key('Enter');
+                result.unchanged = await sent();
+
+                await open(1, 'Tanaka', '101');
+                key('ArrowDown');
+                key('Enter');
+                result.second = await sent({ ok: false, error: 'Refused', stored: false });
+                const held = callsOf('GetItemAsync').length;
+                key('ArrowDown', { altKey: true });
+                result.reopened = [focused(), callsOf('GetItemAsync').length - held];
+                key('Enter');
+                result.again = await sent({ ok: false, error: 'Refused', stored: false });
+                type('Tanaka1');
+                type('Tanaka');
+                key('ArrowUp', { altKey: true });
+                key('Enter');
+                result.edited = await sent();
+
+                await open(1, 'Tanaka', '102');
+                document.querySelectorAll('.script-harness .mussel-sheet-item')[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                result.clicked = await sent({ ok: false, error: 'Refused', stored: false });
+                const read = callsOf('GetItemAsync').length;
+                key('ArrowDown', { altKey: true });
+                result.shown = [focused(), callsOf('GetItemAsync').length - read];
+                key('Escape');
+                key('Escape');
+
+                controller.moveTo(2, 0);
+                key('F2');
+                answer('GetEditTextAsync', 'Tanaka');
+                await settle();
+                key('Enter');
+                result.next = await sent();
+
+                controller.moveTo(1, 0);
+                key('ArrowDown', { altKey: true });
+                answer('GetEditTextAsync', 'Tanaka');
+                await settle();
+                key('ArrowDown');
+                answer('GetItemAsync', '101');
+                await settle();
+                result.moved = focused();
+                key('Escape');
+                key('ArrowDown', { altKey: true });
+                key('Escape');
+                answer('GetItemAsync', '102');
+                await settle();
+                result.closed = controller.popupIndex;
+                key('Escape');
+
+                const asked = callsOf('GetItemAsync').length;
+                result.single = await open(1, 'Suzuki', null);
+                result.asked = callsOf('GetItemAsync').length - asked;
+                key('ArrowUp');
+                key('Enter');
+                result.up = await sent();
+
+                controller.moveTo(1, 1);
+                type('T');
+                await new Promise(resolve => setTimeout(resolve, 300));
+                const completed = sink.value;
+                key('ArrowDown');
+                sink.setSelectionRange(6, 6);
+                key('Enter', { shiftKey: true });
+                result.completed = [completed, ...await sent()];
+
+                controller.moveTo(5, 1);
+                type('T');
+                await new Promise(resolve => setTimeout(resolve, 300));
+                type('Tanaka');
+                key('ArrowDown');
+                key('Escape');
+                key('Enter');
+                result.dropped = await sent();
+
+                controller.moveTo(6, 1);
+                controller.extendTo(8, 1);
+                type('T');
+                await new Promise(resolve => setTimeout(resolve, 300));
+                key('ArrowDown');
+                key('Enter', { ctrlKey: true });
+                await settle();
+                result.fills = callsOf('FillAsync');
+                answer('FillAsync', null);
+                await settle();
+
+                controller.opts.commitMode = 'optimistic';
+                await open(3, 'Tanaka', '101');
+                key('ArrowDown');
+                key('Enter');
+                result.optimistic = await sent();
+                return JSON.stringify(result);
+            }
+            """);
+
+        Assert.Equal(
+            """
+            {"held":[0,1],"unchanged":[1,"Tanaka",null],"second":[1,"Tanaka","102"],"reopened":[1,0],"again":[1,"Tanaka","102"],"edited":[1,"Tanaka",null],"clicked":[1,"Tanaka","101"],"shown":[0,0],"next":[2,"Tanaka",null],"moved":1,"closed":-1,"single":[2,2],"asked":0,"up":[1,"Tanaka","102"],"completed":["Tanaka",1,"Tanaka","102"],"dropped":[5,"Tanaka",null],"fills":[[6,1,8,1,"Tanaka",6,1,"102",null,1]],"optimistic":[3,"Tanaka","102"]}
+            """,
+            result);
+    }
+
+    [Fact]
     public async Task KeysTypedWhileACtrlEnterWaitsRunWhenItsCellIsGone()
     {
         var sample = await OpenAsync("playground", "server");
@@ -4846,7 +4990,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"fills":[],"commits":[[4,0,"7",true,false,null,1]]}""", result);
+        Assert.Equal("""{"fills":[],"commits":[[4,0,"7",true,false,null,null,1]]}""", result);
     }
 
     [Fact]
@@ -4873,7 +5017,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"commits":[[1,0,"5",false,false,null,1]],"row":3}""", result);
+        Assert.Equal("""{"commits":[[1,0,"5",false,false,null,null,1]],"row":3}""", result);
     }
 
     [Fact]
@@ -4903,7 +5047,7 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """);
 
-        Assert.Equal("""{"stayed":["input","abc",1,0,"Refused"],"after":["ready","",2,0],"commits":[[1,0,"abc",false,true,null,1],[1,0,"abc",false,false,null,1]]}""", result);
+        Assert.Equal("""{"stayed":["input","abc",1,0,"Refused"],"after":["ready","",2,0],"commits":[[1,0,"abc",false,true,null,null,1],[1,0,"abc",false,false,null,null,1]]}""", result);
     }
 
     [Fact]

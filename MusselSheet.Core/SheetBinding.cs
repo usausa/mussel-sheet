@@ -171,11 +171,15 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
 
                 break;
             case SheetChangeKind.RowsDeleted:
+                Remember(e);
                 foreach (var list in lists.ToArray())
                 {
                     list.OnRowsRemoved(e.Index, e.Count, e.RemovedRows);
                 }
 
+                break;
+            case SheetChangeKind.ColumnsDeleted:
+                Remember(e);
                 break;
         }
     }
@@ -238,6 +242,19 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
         }
     }
 
+    private void Remember(SheetChangedEventArgs e)
+    {
+        foreach (var link in cells)
+        {
+            sync.Remember(Source, link.Property, e.RemovedCell(link.Row, link.Column));
+        }
+
+        foreach (var list in lists)
+        {
+            list.Remember(e);
+        }
+    }
+
     // Undo puts deleted rows and columns back with their old values, so the cells show the source again
     private void ShowRestored(int index, int count, bool rows)
     {
@@ -246,7 +263,7 @@ public sealed class SheetBinding<[DynamicallyAccessedMembers(DynamicallyAccessed
             var position = rows ? link.Row.Index : link.Column.Index;
             if (IsCurrent(link) && (position >= index) && (position < index + count))
             {
-                sync.Show(Source, link.Property, link.Row.Index, link.Column.Index);
+                sync.ShowRestored(Source, link.Property, link.Row.Index, link.Column.Index);
             }
         }
     }

@@ -132,7 +132,7 @@ public sealed class SheetComputation : IDisposable
     }
 
     // One that has run is marked for the next round, except by the results of the others, which stops computation loops
-    internal CellRange? OnSheetChanged(SheetChangedEventArgs e, CellRange? values, bool isResult)
+    internal (CellRange Range, bool ReadOnly)? OnSheetChanged(SheetChangedEventArgs e, CellRange? values, bool isResult)
     {
         if (disposed || (ran && isResult))
         {
@@ -151,9 +151,9 @@ public sealed class SheetComputation : IDisposable
         return joined;
     }
 
-    private CellRange? Follow(SheetChangedEventArgs e, CellRange? values)
+    private (CellRange Range, bool ReadOnly)? Follow(SheetChangedEventArgs e, CellRange? values)
     {
-        CellRange? joined = null;
+        (CellRange Range, bool ReadOnly)? joined = null;
         switch (e.Kind)
         {
             case SheetChangeKind.Values when values is { } range:
@@ -165,9 +165,13 @@ public sealed class SheetComputation : IDisposable
                     observation.OnRowsInserted(sheet, e.Index, e.Count);
                 }
 
-                if (rows.OnInserted(sheet, e.Index, e.Count, dirty) && sheet.Contains(column))
+                if (rows.OnInserted(sheet, e.Index, e.Count, e.InheritedFrom, dirty, out var neighbor) && sheet.Contains(column))
                 {
-                    joined = new CellRange(e.Index, column.Index, e.Index + e.Count - 1, column.Index);
+                    var readOnly = (neighbor is null) || sheet.GetSettings(neighbor.Index, column.Index).ReadOnly;
+                    if ((neighbor is null) || (sheet.GetSettings(e.Index, column.Index).ReadOnly != readOnly))
+                    {
+                        joined = (new CellRange(e.Index, column.Index, e.Index + e.Count - 1, column.Index), readOnly);
+                    }
                 }
 
                 if (!PerRow || watchesOtherRows)

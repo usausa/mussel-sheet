@@ -484,6 +484,107 @@ public sealed class ComputationTests : BunitContext
         Assert.Equal("memo", slip.Extras[0].Note);
     }
 
+    [Theory]
+    [InlineData(4, "insertRowsAbove", 4, 5)]
+    [InlineData(1, "insertRowsAbove", 1, 1)]
+    [InlineData(0, "insertRowsBelow", 1, 1)]
+    public async Task RowsAddedNextToAComputedRangeAreReadOnlyAsTheirNeighbor(int selected, string action, int first, int last)
+    {
+        var sheet = DetailSheet();
+        sheet.Range("5:5").Configure(static c => c.Kind = CellKind.Text);
+        using var amounts = sheet.ComputeRows("D2:D4", ["B", "C"], static x => x.Get<decimal?>("B") * x.Get<decimal?>("C"));
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.AllowInsertRows, true));
+        var bottom = selected + last - first;
+        if (bottom >= sheet.RowCount)
+        {
+            sheet.AddRows(1);
+        }
+
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync(action, selected, 0, bottom, 0, selected, 0));
+        var added = Settings();
+        await cut.InvokeAsync(() => cut.Instance.CommitAsync(first, 3, "777", false));
+        var typed = sheet.GetValue(first, 3);
+        await cut.InvokeAsync(cut.Instance.UndoAsync);
+        var undone = sheet.Range("D2:D4").GetValues().Select((_, i) => sheet.GetSettings(i + 1, 3).ReadOnly).ToArray();
+        await cut.InvokeAsync(cut.Instance.RedoAsync);
+
+        Assert.All(added, Assert.True);
+        Assert.NotEqual("777", typed?.ToString());
+        Assert.Equal([true, true, true], undone);
+        Assert.All(Settings(), Assert.True);
+
+        bool[] Settings() => [.. Enumerable.Range(first, last - first + 1).Select(x => sheet.GetSettings(x, 3).ReadOnly)];
+    }
+
+    [Fact]
+    public void RowsAddedNextToAComputedRangeCanBeTypedInWhereTheirNeighborCan()
+    {
+        var sheet = DetailSheet();
+        using var amounts = sheet.ComputeRows("D2:D4", ["B", "C"], static x => x.Get<decimal?>("B") * x.Get<decimal?>("C"));
+        sheet.Range("D4").Configure(static c => c.ReadOnly = false);
+        sheet.Range("5:5").Configure(static c => c.ReadOnly = true);
+
+        sheet.InsertRows(4, 1, inheritSettings: false);
+        var below = sheet.GetSettings(4, 3).ReadOnly;
+        sheet.InsertRows(1, 1);
+        var above = sheet.GetSettings(1, 3).ReadOnly;
+        sheet.InsertRows(3, 1);
+
+        Assert.False(below);
+        Assert.True(above);
+        Assert.True(sheet.GetSettings(3, 3).ReadOnly);
+        Assert.False(sheet.GetSettings(5, 3).ReadOnly);
+
+        sheet.Range("D2").Configure(static c => c.ReadOnly = false);
+        sheet.Range("1:1").Configure(static c => c.ReadOnly = true);
+        sheet.InsertRows(1, 1);
+        Assert.False(sheet.GetSettings(1, 3).ReadOnly);
+
+        var rules = sheet.Rules.Count;
+        sheet.Range("1:1").Configure(static c => c.ReadOnly = false);
+        sheet.InsertRows(1, 1);
+        Assert.Equal(rules + 1, sheet.Rules.Count);
+    }
+
+    [Fact]
+    public async Task ARowOfAComputedRangeComesBackWithItsOwnReadOnly()
+    {
+        var sheet = DetailSheet();
+        using var amounts = sheet.ComputeRows("D2:D4", ["B", "C"], static x => x.Get<decimal?>("B") * x.Get<decimal?>("C"));
+        sheet.Range("D2").Configure(static c => c.ReadOnly = false);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.AllowInsertRows, true).Add(x => x.AllowDeleteRows, true));
+
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync("deleteRows", 1, 0, 1, 0, 1, 0));
+        await cut.InvokeAsync(cut.Instance.UndoAsync);
+        var removed = (sheet.GetValue(1, 3), sheet.GetSettings(1, 3).ReadOnly);
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync("insertRowsAbove", 4, 0, 4, 0, 4, 0));
+        sheet.Range("D5").Configure(static c => c.ReadOnly = false);
+        await cut.InvokeAsync(cut.Instance.UndoAsync);
+        await cut.InvokeAsync(cut.Instance.RedoAsync);
+
+        Assert.Equal((1200m, false), removed);
+        Assert.True(sheet.GetSettings(3, 3).ReadOnly);
+        Assert.False(sheet.GetSettings(4, 3).ReadOnly);
+    }
+
+    [Fact]
+    public async Task ARowThatInheritsFromTheComputedRangeKeepsItsSettings()
+    {
+        var sheet = DetailSheet();
+        using var amounts = sheet.ComputeRows("D2:D4", ["B", "C"], static x => x.Get<decimal?>("B") * x.Get<decimal?>("C"));
+        sheet.Range("D3").Configure(static c => c.ReadOnly = false);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.AllowInsertRows, true).Add(x => x.AllowDeleteRows, true));
+
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync("insertRowsAbove", 2, 0, 2, 0, 2, 0));
+        var inherited = sheet.GetSettings(2, 3).ReadOnly;
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync("deleteRows", 3, 0, 3, 0, 3, 0));
+        await cut.InvokeAsync(cut.Instance.UndoAsync);
+
+        Assert.False(inherited);
+        Assert.False(sheet.GetSettings(3, 3).ReadOnly);
+        Assert.True(sheet.GetSettings(4, 3).ReadOnly);
+    }
+
     [Fact]
     public void LoopsStopAndDisposeStopsComputing()
     {

@@ -189,8 +189,9 @@ public sealed partial class MusselSheetView
         // Cells beyond the end of a short row are left unchanged
         var (marked, rejected) = await InputCellsAsync(
             range,
-            (r, c) =>
+            (r, c, out item) =>
             {
+                item = null;
                 var cells = fill ? values[0] : values[r - range.Top];
                 var index = fill ? 0 : c - range.Left;
                 return index < cells.Length ? cells[index] : null;
@@ -226,7 +227,7 @@ public sealed partial class MusselSheetView
     }
 
     // Each cell is an optimistic commit: invalid input gets an error mark, or is rejected in Revert mode
-    private async Task<(int Marked, int Rejected)> InputCellsAsync(CellRange range, Func<int, int, string?> textAt, CellChangeReason reason, CellRange? area = null, EditEntry? joinedTo = null)
+    private async Task<(int Marked, int Rejected)> InputCellsAsync(CellRange range, CellTextReader textAt, CellChangeReason reason, CellRange? area = null, EditEntry? joinedTo = null)
     {
         var batch = new List<CellChange>();
         var (marked, rejected) = (0, 0);
@@ -236,11 +237,17 @@ public sealed partial class MusselSheetView
 
         // Handlers can change the sheet while cells are entered, so every text is read first
         var texts = new string?[rows.Length * columns.Length];
+        string?[]? items = null;
         for (var r = 0; r < rows.Length; r++)
         {
             for (var c = 0; c < columns.Length; c++)
             {
-                texts[(r * columns.Length) + c] = textAt(range.Top + r, range.Left + c);
+                var index = (r * columns.Length) + c;
+                texts[index] = textAt(range.Top + r, range.Left + c, out var item);
+                if (item is not null)
+                {
+                    (items ??= new string?[texts.Length])[index] = item;
+                }
             }
         }
 
@@ -254,12 +261,13 @@ public sealed partial class MusselSheetView
                     for (var c = 0; c < columns.Length; c++)
                     {
                         var (sheetRow, sheetColumn) = (rows[r], columns[c]);
-                        if ((texts[(r * columns.Length) + c] is not { } text) || !Sheet.Contains(sheetRow) || !Sheet.Contains(sheetColumn) || !IsEditable(sheetRow.Index, sheetColumn.Index))
+                        var index = (r * columns.Length) + c;
+                        if ((texts[index] is not { } text) || !Sheet.Contains(sheetRow) || !Sheet.Contains(sheetColumn) || !IsEditable(sheetRow.Index, sheetColumn.Index))
                         {
                             continue;
                         }
 
-                        var result = await ApplyAsync(sheetRow.Index, sheetColumn.Index, Draft(sheetRow.Index, sheetColumn.Index, text), true, reason, batch).ConfigureAwait(true);
+                        var result = await ApplyAsync(sheetRow.Index, sheetColumn.Index, Draft(sheetRow.Index, sheetColumn.Index, text, items?[index]), true, reason, batch).ConfigureAwait(true);
                         if (!result.Ok && result.Stored)
                         {
                             marked++;
@@ -419,4 +427,6 @@ public sealed partial class MusselSheetView
 
         return parts.Count == 0 ? null : String.Join(texts.MessageSeparator, parts);
     }
+
+    private delegate string? CellTextReader(int row, int column, out string? item);
 }

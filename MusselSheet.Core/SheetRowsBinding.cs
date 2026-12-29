@@ -226,7 +226,7 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             if (remembered.TryGetValue(row, out var item) && (list is { IsReadOnly: false }))
             {
                 ChangeList(x => x.Insert(PositionOf(row), item));
-                Bind(row, item);
+                Bind(row, item, true);
             }
         }
     }
@@ -240,10 +240,24 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             {
                 foreach (var row in rows)
                 {
-                    if (items.ContainsKey(row))
+                    if (items.TryGetValue(row, out var item))
                     {
-                        ShowCell(row, link);
+                        sync.ShowRestored(item, link.Property, row.Index, link.Column.Index);
                     }
+                }
+            }
+        }
+    }
+
+    void IRowsBinding.Remember(SheetChangedEventArgs e)
+    {
+        foreach (var row in e.Kind == SheetChangeKind.RowsDeleted ? e.RemovedRows : rows)
+        {
+            if (items.TryGetValue(row, out var item))
+            {
+                foreach (var link in columns)
+                {
+                    sync.Remember(item, link.Property, e.RemovedCell(row, link.Column));
                 }
             }
         }
@@ -570,14 +584,21 @@ public sealed class SheetRowsBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
     }
 
-    private void Bind(SheetRow row, TItem item)
+    private void Bind(SheetRow row, TItem item, bool restored = false)
     {
         items[row] = item;
         remembered.AddOrUpdate(row, item);
         Subscribe(item);
         foreach (var link in columns)
         {
-            ShowCell(row, link);
+            if (!restored)
+            {
+                ShowCell(row, link);
+            }
+            else if (IsCurrent(link) && sync.Sheet.Contains(row))
+            {
+                sync.ShowRestored(item, link.Property, row.Index, link.Column.Index);
+            }
         }
     }
 

@@ -379,16 +379,16 @@ function isHalfwidthCode(code) {
     return code <= 0x7F || (code >= 0xFF61 && code <= 0xFFDC) || (code >= 0xFFE8 && code <= 0xFFEE);
 }
 
-export function checkInput(rule, text, messages, reading = DEFAULT_READING) {
+export function checkInput(rule, text, messages, reading = DEFAULT_READING, picked = null) {
     const normalized = prepareText(rule, text, reading);
-    const error = findError(rule, normalized, messages, reading);
+    const error = findError(rule, normalized, messages, reading, picked);
     return error === null
         ? { ok: true, text: normalized, error: null }
         : { ok: false, text: normalized, error: rule.message ?? error };
 }
 
 // A cell with a corrector (rule.corrects) is only type-checked here; C# checks the rest on the corrected value
-function findError(rule, text, messages, reading) {
+function findError(rule, text, messages, reading, picked) {
     if (text === '') {
         return rule.required && !rule.corrects ? messages.required : null;
     }
@@ -422,7 +422,7 @@ function findError(rule, text, messages, reading) {
             return /^(true|false)$/i.test(text) ? null : messages.check;
         case 'list': {
             if (rule.items?.length) {
-                const item = findItem(rule.items, text);
+                const item = findItem(rule.items, text, picked);
                 if (!item) {
                     return messages.list;
                 }
@@ -431,7 +431,7 @@ function findError(rule, text, messages, reading) {
             break;
         }
         case 'autocomplete': {
-            const item = findItem(rule.items, text);
+            const item = findItem(rule.items, text, picked);
             if (item) {
                 value = item.value;
                 fromItem = true;
@@ -452,9 +452,31 @@ function findError(rule, text, messages, reading) {
         ?? checkPattern(rule, text, messages);
 }
 
-function findItem(items, text) {
+function findItem(items, text, picked) {
+    return items?.[itemIndex(items, text, picked)];
+}
+
+function itemIndex(items, text, picked) {
     const key = lowerText(toHalfwidth(text));
-    return items?.find(x => (lowerText(toHalfwidth(x.value)) === key) || (lowerText(toHalfwidth(x.text)) === key));
+    let shown = -1;
+    let valued = -1;
+    for (let i = 0; i < items.length; i++) {
+        const isShown = lowerText(toHalfwidth(items[i].text)) === key;
+        if (!isShown && (lowerText(toHalfwidth(items[i].value)) !== key)) {
+            continue;
+        }
+
+        if ((isShown && (picked === null)) || (items[i].value === picked)) {
+            return i;
+        }
+
+        if (isShown) {
+            shown = shown < 0 ? i : shown;
+        } else {
+            valued = valued < 0 ? i : valued;
+        }
+    }
+    return shown < 0 ? valued : shown;
 }
 
 function checkRange(rule, value, messages) {
@@ -590,9 +612,8 @@ export function deleteSize(value, caret, back) {
     return (back ? value.codePointAt(caret - 2) : value.codePointAt(caret)) > 0xFFFF ? 2 : 1;
 }
 
-export function currentItem(items, text) {
-    const key = lowerText(toHalfwidth(trimText(text)));
-    return items.findIndex(x => (lowerText(toHalfwidth(x.text)) === key) || (lowerText(toHalfwidth(x.value)) === key));
+export function currentItem(items, text, picked = null) {
+    return itemIndex(items, trimText(text), picked);
 }
 
 export function countBytes(text) {
@@ -1994,6 +2015,8 @@ class SheetController {
         this.composing = false;
         this.completion = null;
         this.completable = false;
+        this.picked = null;
+        this.popupMoved = false;
         this.disposed = false;
         this.activeTimer = 0;
         this.notified = null;
@@ -2505,6 +2528,8 @@ class SheetController {
         if (!this.isEditing()) {
             return;
         }
+
+        this.picked = null;
 
         switch (this.currentRule().kind) {
             case 'list':
@@ -3335,7 +3360,7 @@ class SheetController {
             case 'Enter':
             case 'Tab':
                 if (this.popupIndex >= 0) {
-                    this.sink.value = this.popupItems[this.popupIndex].text;
+                    this.takeHighlight();
                 }
                 return false;
             case 'Escape':
@@ -3344,6 +3369,14 @@ class SheetController {
                 return true;
             default:
                 return false;
+        }
+    }
+
+    takeHighlight() {
+        const item = this.popupItems[this.popupIndex];
+        if (this.popupMoved || (item.text !== this.sink.value)) {
+            this.sink.value = item.text;
+            this.picked = item.value;
         }
     }
 
@@ -3615,14 +3648,15 @@ class SheetController {
 
         const rule = this.currentRule();
         const text = this.sink.value;
-        const result = checkInput(rule, text, this.map.messages, this.map.reading);
+        const picked = this.picked;
+        const result = checkInput(rule, text, this.map.messages, this.map.reading, picked);
         if (!result.ok && rule.policy === 'stay') {
             this.showError(result.error);
             return;
         }
 
         this.finishEdit();
-        this.fillRange(text);
+        this.fillRange(text, this.selectionRange(), picked);
     }
 
     fillWithActive() {
@@ -3652,8 +3686,9 @@ class SheetController {
         });
     }
 
-    fillRange(text, range = this.selectionRange()) {
-        this.runRange('FillAsync', range.top, range.left, range.bottom, range.right, ...textArgs(text));
+    fillRange(text, range, picked = null) {
+        const [inline, data] = textArgs(text);
+        this.runRange('FillAsync', range.top, range.left, range.bottom, range.right, inline, this.row, this.col, picked, data);
     }
 
     fillFrom(method) {
@@ -4234,9 +4269,10 @@ class SheetController {
         const row = this.row;
         const col = this.col;
         const text = this.sink.value;
+        const picked = this.picked;
         const previous = this.state;
         const rule = this.map.rule(row, col);
-        const result = checkInput(rule, text, this.map.messages, this.map.reading);
+        const result = checkInput(rule, text, this.map.messages, this.map.reading, picked);
         if (!result.ok && rule.policy === 'stay' && !forceOptimistic) {
             this.showError(result.error);
             return;
@@ -4252,7 +4288,7 @@ class SheetController {
             // Send the commit before moving, so a move that adds a row is recorded after it
             this.finishEdit();
             const [inline, data] = textArgs(text);
-            this.sendChange('CommitAsync', row, col, inline, true, false, data, this.version);
+            this.sendChange('CommitAsync', row, col, inline, true, false, picked, data, this.version);
             moveAction?.();
             return;
         }
@@ -4265,7 +4301,7 @@ class SheetController {
         let response;
         try {
             const [inline, data] = textArgs(text);
-            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, advance, data, this.version));
+            response = await this.answered(this.dotnet.invokeMethodAsync('CommitAsync', row, col, inline, false, advance, picked, data, this.version));
         } catch {
             response = { ok: false, error: this.map.messages.canceled, stored: false };
         }
@@ -4352,6 +4388,7 @@ class SheetController {
         this.finishing = true;
         this.sink.value = '';
         this.finishing = false;
+        this.picked = null;
         this.composing = false;
         this.sink.placeholder = '';
         this.sink.classList.remove('mussel-sheet-editing', 'mussel-sheet-invalid');
@@ -4518,12 +4555,25 @@ class SheetController {
             return;
         }
 
-        const current = currentItem(shown, text);
+        const current = currentItem(shown, text, this.picked);
         this.popupKind = 'list';
         this.popupItems = shown;
         this.popupIndex = all ? current : Math.max(current, 0);
+        this.popupMoved = false;
         this.renderList();
         this.showPopup();
+        if (all && (current >= 0) && (this.picked === null) && shown.some((x, i) => (i > current) && (x.text === shown[current].text))) {
+            this.highlightHeldItem(shown);
+        }
+    }
+
+    async highlightHeldItem(items) {
+        const text = this.sink.value;
+        const held = await this.dotnet.invokeMethodAsync('GetItemAsync', this.row, this.col, this.version).catch(() => null);
+        const index = held === null ? -1 : currentItem(items, text, held);
+        if ((index >= 0) && (this.popupItems === items) && !this.popupMoved) {
+            this.highlight(index);
+        }
     }
 
     scheduleSuggest() {
@@ -4565,7 +4615,7 @@ class SheetController {
             if (seq !== this.suggestSeq || this.disposed || row !== this.row || col !== this.col || !this.isEditing() || this.typedText() !== text) {
                 return;
             }
-            items = (result ?? []).map(x => ({ value: x, text: x }));
+            items = (result ?? []).map(x => ({ value: null, text: x }));
         } else {
             items = filterItems(rule.items ?? [], query);
         }
@@ -4578,6 +4628,7 @@ class SheetController {
         this.popupKind = 'suggest';
         this.popupItems = items;
         this.popupIndex = all ? -1 : this.suggestIndex(rule, items, text);
+        this.popupMoved = false;
         this.renderList();
         this.showPopup();
     }
@@ -4705,6 +4756,7 @@ class SheetController {
 
         this.completion = null;
         this.completable = false;
+        this.picked = null;
         this.showTyped(c.typed);
         if (this.popupKind === 'suggest') {
             this.highlight(-1);
@@ -4714,6 +4766,7 @@ class SheetController {
 
     moveHighlight(index) {
         this.highlight(index);
+        this.popupMoved = true;
         if ((this.popupKind !== 'suggest') || !autoCompletes(this.opts, this.currentRule()) || this.composing) {
             return;
         }
@@ -4727,6 +4780,7 @@ class SheetController {
         const item = this.popupItems[index];
         const found = item ? completionOf([item], typed) : null;
         this.completion = null;
+        this.picked = found ? item.value : null;
         if (found) {
             this.showCompletion(item.text, typed, found.head);
         } else {
@@ -4894,6 +4948,7 @@ class SheetController {
         const item = this.popupItems[index];
         if (item && this.isEditing()) {
             this.sink.value = item.text;
+            this.picked = item.value;
             this.commit(null);
         }
     }
@@ -4921,6 +4976,7 @@ class SheetController {
         this.popupKind = null;
         this.popupItems = [];
         this.popupIndex = -1;
+        this.popupMoved = false;
         this.calendarNav = false;
         this.dayMarks.clear();
         hideFloating(this.popup);

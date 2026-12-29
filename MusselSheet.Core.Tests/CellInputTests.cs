@@ -165,6 +165,40 @@ public sealed class CellInputTests
         Assert.Equal(JapaneseTexts.Default.List, error);
     }
 
+    [Theory]
+    [InlineData(CellKind.List)]
+    [InlineData(CellKind.AutoComplete)]
+    public void TheDisplayTextOfAnItemMatchesBeforeTheValueOfAnother(CellKind kind)
+    {
+        var settings = Settings(kind) with { Items = [new CellListItem("8", "10"), new CellListItem("10", "8"), new CellListItem("20", "30"), "40"] };
+
+        Assert.Equal("8", Convert("10"));
+        Assert.Equal("10", Convert("8"));
+        Assert.Equal("10", Convert("８"));
+        Assert.Equal("20", Convert("20"));
+        Assert.Equal("40", Convert("40"));
+
+        object? Convert(string text) => CellInput.TryConvert(text, settings, Context, out var value, out _) ? value : null;
+    }
+
+    [Theory]
+    [InlineData(CellKind.List)]
+    [InlineData(CellKind.AutoComplete)]
+    public void APickedItemIsTakenOnlyWhileTheTextIsItsOwn(CellKind kind)
+    {
+        var settings = Settings(kind) with { Items = [new CellListItem("101", "田中"), new CellListItem("102", "田中"), new CellListItem("103", "鈴木")] };
+
+        Assert.Equal("101", Check("田中", null));
+        Assert.Equal("102", Check("田中", "102"));
+        Assert.Equal("102", Check("102", "102"));
+        Assert.Equal("103", Check("鈴木", "102"));
+        Assert.Equal("101", Check("田中", "999"));
+        settings = settings with { Items = [new CellListItem("10", "8"), new CellListItem("8", "10")] };
+        Assert.Equal("8", Check("10", "999"));
+
+        object? Check(string text, string? item) => CellInput.Check(text, settings, Context, out var value, out _, out _, null, item) is null ? value : null;
+    }
+
     [Fact]
     public void ListItemsMatchByTheLowerCaseOfTheBrowser()
     {

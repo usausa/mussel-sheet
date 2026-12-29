@@ -4,7 +4,7 @@ using MusselSheet.Internal;
 
 public sealed partial class MusselSheetView
 {
-    internal async Task<PasteResult> FillAsync(int top, int left, int bottom, int right, string text)
+    internal async Task<PasteResult> FillAsync(int top, int left, int bottom, int right, string text, int row, int column, string? picked = null)
     {
         if ((Sheet.RowCount == 0) || (Sheet.ColumnCount == 0))
         {
@@ -12,7 +12,15 @@ public sealed partial class MusselSheetView
         }
 
         var range = ClipToSheet(new CellRange(top, left, bottom, right));
-        var (marked, rejected) = await InputCellsAsync(range, (_, _) => text, CellChangeReason.Input).ConfigureAwait(true);
+        picked ??= String.Equals(text, GetEditText(row, column), StringComparison.Ordinal) ? GetItem(row, column) : null;
+        var (marked, rejected) = await InputCellsAsync(
+            range,
+            (_, _, out item) =>
+            {
+                item = picked;
+                return text;
+            },
+            CellChangeReason.Input).ConfigureAwait(true);
         return new PasteResult(range.Top, range.Left, range.Bottom, range.Right, PasteMessage(marked, rejected, 0, 0));
     }
 
@@ -126,7 +134,7 @@ public sealed partial class MusselSheetView
 
         var (marked, rejected) = await InputCellsAsync(
             range,
-            (r, c) => down ? Sheet.GetEditText(source, c) : Sheet.GetEditText(r, source),
+            (r, c, out item) => down ? CopiedText(source, c, out item) : CopiedText(r, source, out item),
             CellChangeReason.Fill,
             selection).ConfigureAwait(true);
         return new PasteResult(selection.Top, selection.Left, selection.Bottom, selection.Right, PasteMessage(marked, rejected, 0, 0));
@@ -160,41 +168,88 @@ public sealed partial class MusselSheetView
 
         whole = new CellRange(Math.Min(source.Top, target.Top), Math.Min(source.Left, target.Left), Math.Max(source.Bottom, target.Bottom), Math.Max(source.Right, target.Right));
         var count = vertical ? source.Bottom - source.Top + 1 : source.Right - source.Left + 1;
-        var lines = new Dictionary<int, Func<int, object?>?>();
-        var (marked, rejected) = await InputCellsAsync(target, filling.Values is { } given ? (r, c) => GivenText(given, target, r, c) : TextAt, CellChangeReason.Fill, whole).ConfigureAwait(true);
+        var lines = new Dictionary<int, (Func<int, object?>? Series, bool Listed)>();
+        var (marked, rejected) = await InputCellsAsync(target, filling.Values is { } given ? (r, c, out item) => GivenText(given, target, r, c, out item) : TextAt, CellChangeReason.Fill, whole).ConfigureAwait(true);
         await SyncMapAsync().ConfigureAwait(true);
         return new PasteResult(whole.Top, whole.Left, whole.Bottom, whole.Right, PasteMessage(marked, rejected, 0, 0));
 
-        string? TextAt(int row, int column)
+        string? TextAt(int row, int column, out string? item)
         {
             var line = vertical ? column : row;
-            if (!lines.TryGetValue(line, out var series))
+            if (!lines.TryGetValue(line, out var entry))
             {
                 var values = new object?[count];
+                var listed = true;
                 for (var i = 0; i < count; i++)
                 {
-                    values[i] = vertical ? Sheet.GetValue(source.Top + i, column) : Sheet.GetValue(row, source.Left + i);
+                    values[i] = vertical ? SeriesValue(source.Top + i, column, ref listed) : SeriesValue(row, source.Left + i, ref listed);
                 }
 
-                series = FillSeries.Create(values, toggle);
-                lines[line] = series;
+                entry = (FillSeries.Create(values, toggle), listed);
+                lines[line] = entry;
             }
 
             var position = vertical ? row - source.Top : column - source.Left;
-            if (series is null)
+            var index = FillSeries.Mod(position, count);
+            var from = vertical ? new CellAddress(source.Top + index, column) : new CellAddress(row, source.Left + index);
+            if (entry.Series is not { } series)
             {
-                var index = FillSeries.Mod(position, count);
-                return vertical ? Sheet.GetEditText(source.Top + index, column) : Sheet.GetEditText(row, source.Left + index);
+                return CopiedText(from.Row, from.Column, out item);
             }
 
-            return series(position) is { } value ? CellText.Edit(value, Sheet.GetSettings(row, column), Sheet.Culture, Reading) : null;
+            var next = series(position);
+            if (!entry.Listed)
+            {
+                item = null;
+                return next as string ?? ValueText(next, row, column, out item);
+            }
+
+            var items = Sheet.GetSettings(row, column).Items;
+            if ((next is string text) && (CellInput.FindShown(text, items.Count > 0 ? items : Sheet.GetSettings(from.Row, from.Column).Items) is { } shown))
+            {
+                item = shown.Value;
+                return shown.DisplayText;
+            }
+
+            return CopiedText(from.Row, from.Column, out item);
         }
     }
 
-    private string? GivenText(IReadOnlyList<IReadOnlyList<object?>> values, CellRange target, int row, int column)
+    private object? SeriesValue(int row, int column, ref bool listed)
+    {
+        var value = Sheet.GetValue(row, column);
+        var settings = Sheet.GetSettings(row, column);
+        if (CellText.ItemOf(value, settings, Sheet.Culture) is { } item)
+        {
+            return item.DisplayText;
+        }
+
+        if ((settings.Kind != CellKind.List) || (settings.Items.Count == 0))
+        {
+            listed = false;
+            return value;
+        }
+
+        return value is null ? null : CellText.Edit(value, settings, Sheet.Culture, Reading);
+    }
+
+    private string CopiedText(int row, int column, out string? item)
+    {
+        item = GetItem(row, column);
+        return Sheet.GetEditText(row, column);
+    }
+
+    private string? GivenText(IReadOnlyList<IReadOnlyList<object?>> values, CellRange target, int row, int column, out string? item)
     {
         var (r, c) = (row - target.Top, column - target.Left);
-        return (r < values.Count) && (c < values[r].Count) && (values[r][c] is { } value) ? CellText.Edit(value, Sheet.GetSettings(row, column), Sheet.Culture, Reading) : null;
+        return ValueText((r < values.Count) && (c < values[r].Count) ? values[r][c] : null, row, column, out item);
+    }
+
+    private string? ValueText(object? value, int row, int column, out string? item)
+    {
+        var settings = Sheet.GetSettings(row, column);
+        item = CellText.ItemOf(value, settings, Sheet.Culture)?.Value;
+        return value is null ? null : CellText.Edit(value, settings, Sheet.Culture, Reading);
     }
 
     private static CellRange? FillTarget(CellRange source, CellRange whole, out bool vertical)

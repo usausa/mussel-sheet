@@ -204,17 +204,25 @@ internal static class CellText
         _ => false
     };
 
-    private static string ListText(object value, IEnumerable<CellListItem> items, CultureInfo culture)
+    public static CellListItem? ItemOf(object? value, ResolvedCellSettings settings, CultureInfo culture) =>
+        (value is not null) && (settings.Kind is CellKind.List or CellKind.AutoComplete) && (settings.Items.Count > 0) ? ItemOf(Convert.ToString(value, culture) ?? string.Empty, settings.Items) : null;
+
+    private static CellListItem? ItemOf(string value, IEnumerable<CellListItem> items)
     {
-        var text = Convert.ToString(value, culture) ?? string.Empty;
         foreach (var item in items)
         {
-            if (String.Equals(item.Value, text, StringComparison.Ordinal))
+            if (String.Equals(item.Value, value, StringComparison.Ordinal))
             {
-                return item.DisplayText;
+                return item;
             }
         }
 
-        return text;
+        return null;
+    }
+
+    private static string ListText(object value, IEnumerable<CellListItem> items, CultureInfo culture)
+    {
+        var text = Convert.ToString(value, culture) ?? string.Empty;
+        return ItemOf(text, items)?.DisplayText ?? text;
     }
 }

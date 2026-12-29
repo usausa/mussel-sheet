@@ -131,8 +131,8 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         await cut.InvokeAsync(() => Task.WhenAll(
-            bridge.CommitAsync(0, 0, "first", true, false, null, version),
-            bridge.CommitAsync(1, 0, "second", true, false, null, version)));
+            bridge.CommitAsync(0, 0, "first", true, false, null, null, version),
+            bridge.CommitAsync(1, 0, "second", true, false, null, null, version)));
         await cut.InvokeAsync(release);
 
         object?[][] values = [[null], ["first"], ["second"]];
@@ -150,8 +150,8 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         var results = await cut.InvokeAsync(() => Task.WhenAll(
-            bridge.CommitAsync(0, 0, "first", true, false, null, version),
-            bridge.CommitAsync(1, 0, "second", false, false, null, version)));
+            bridge.CommitAsync(0, 0, "first", true, false, null, null, version),
+            bridge.CommitAsync(1, 0, "second", false, false, null, null, version)));
         await cut.InvokeAsync(release);
 
         Assert.False(results[1].GetProperty("stored").GetBoolean());
@@ -170,7 +170,7 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         await cut.InvokeAsync(() => Task.WhenAll(
-            bridge.CommitAsync(0, 0, "first", true, false, null, version),
+            bridge.CommitAsync(0, 0, "first", true, false, null, null, version),
             bridge.PasteAsync(0, 1, "pasted", true, null, version)));
         await cut.InvokeAsync(release);
 
@@ -189,7 +189,7 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         await cut.InvokeAsync(() => Task.WhenAll(
-            bridge.CommitAsync(0, 0, "first", true, false, null, version),
+            bridge.CommitAsync(0, 0, "first", true, false, null, null, version),
             bridge.ClearRangeAsync(1, 0, 3, 0, version)));
         await cut.InvokeAsync(release);
 
@@ -212,7 +212,7 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         await cut.InvokeAsync(() => Task.WhenAll(
-            bridge.CommitAsync(0, 0, "first", true, false, null, version),
+            bridge.CommitAsync(0, 0, "first", true, false, null, null, version),
             bridge.OnMenuItemAsync("note", 1, 0, 2, 1, 2, 1, version)));
         await cut.InvokeAsync(release);
 
@@ -230,7 +230,7 @@ public sealed class ScriptShiftTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
 
         await cut.InvokeAsync(() => bridge.ChangeStructureAsync("insertRowsAbove", 0, 0, 0, 0, 0, 0, version));
-        await cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "new", true, false, null, version));
+        await cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "new", true, false, null, null, version));
 
         Assert.Equal(version, cut.Instance.ShiftLog.Version);
         object?[][] values = [["new"], [null], [null]];
@@ -254,7 +254,7 @@ public sealed class ScriptShiftTests : BunitContext
         await cut.InvokeAsync(() =>
         {
             undo = cut.Instance.UndoAsync();
-            commit = bridge.CommitAsync(2, 0, "x", true, false, null, version);
+            commit = bridge.CommitAsync(2, 0, "x", true, false, null, null, version);
         });
         await cut.InvokeAsync(map.SetVoidResult);
         await Task.WhenAll(undo!, commit!).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);

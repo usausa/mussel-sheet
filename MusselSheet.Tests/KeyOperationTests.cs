@@ -17,7 +17,7 @@ public sealed class KeyOperationTests : BunitContext
         var reasons = new List<CellChangeReason>();
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.CellCommitted, x => reasons.Add(x.Reason)));
 
-        var result = await cut.InvokeAsync(() => cut.Instance.FillAsync(0, 0, 1, 2, "５")).ConfigureAwait(true);
+        var result = await cut.InvokeAsync(() => cut.Instance.FillAsync(0, 0, 1, 2, "５", 0, 0)).ConfigureAwait(true);
 
         Assert.Equal(new PasteResult(0, 0, 1, 2, null), result);
         Assert.Equal(5m, sheet.GetValue(0, 0));
@@ -37,7 +37,7 @@ public sealed class KeyOperationTests : BunitContext
         sheet["A1"].Configure(c => c.Kind = CellKind.Number);
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
 
-        var result = await cut.InvokeAsync(() => cut.Instance.FillAsync(0, 0, 0, 1, "abc")).ConfigureAwait(true);
+        var result = await cut.InvokeAsync(() => cut.Instance.FillAsync(0, 0, 0, 1, "abc", 0, 0)).ConfigureAwait(true);
 
         Assert.Equal("abc", sheet.GetValue(0, 1));
         Assert.Equal(JapaneseTexts.Default.Number, sheet.GetError(0, 0));

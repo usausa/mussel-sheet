@@ -25,7 +25,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            commit = bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version);
+            commit = bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version);
             undo = bridge.UndoFromScriptAsync(false, cut.Instance.ShiftLog.Version);
         });
         Assert.False(undo!.IsCompleted);
@@ -61,7 +61,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            calls = [bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version), bridge.CommitCustomEditorAsync(false), bridge.CancelCustomEditorAsync()];
+            calls = [bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version), bridge.CommitCustomEditorAsync(false), bridge.CancelCustomEditorAsync()];
         });
         await cut.InvokeAsync(held.SetResult);
         await Task.WhenAll(calls).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
@@ -91,7 +91,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            calls = [bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version), bridge.CommitCustomEditorAsync(false), edit.CancelAsync()];
+            calls = [bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version), bridge.CommitCustomEditorAsync(false), edit.CancelAsync()];
         });
         await cut.InvokeAsync(held.SetResult);
         await Task.WhenAll(calls).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
@@ -107,7 +107,7 @@ public sealed class CommitOrderTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.CellCommitting, _ => InsertOnce(sheet, ref inserted)));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "x", true, false, null, cut.Instance.ShiftLog.Version));
+        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "x", true, false, null, null, cut.Instance.ShiftLog.Version));
 
         Assert.Null(sheet.GetValue(1, 0));
         Assert.Equal("x", sheet.GetValue(2, 0));
@@ -141,7 +141,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await first.InvokeAsync(() =>
         {
-            commit = a.CommitAsync(0, 0, "5", true, false, null, first.Instance.ShiftLog.Version);
+            commit = a.CommitAsync(0, 0, "5", true, false, null, null, first.Instance.ShiftLog.Version);
             text = b.GetEditTextAsync(0, 0, second.Instance.ShiftLog.Version);
         });
         Assert.False(text!.IsCompleted);
@@ -166,8 +166,8 @@ public sealed class CommitOrderTests : BunitContext
 
         await first.InvokeAsync(() =>
         {
-            waiting = a.CommitAsync(0, 0, "5", true, false, null, first.Instance.ShiftLog.Version);
-            queued = b.CommitAsync(1, 0, "7", true, false, null, second.Instance.ShiftLog.Version);
+            waiting = a.CommitAsync(0, 0, "5", true, false, null, null, first.Instance.ShiftLog.Version);
+            queued = b.CommitAsync(1, 0, "7", true, false, null, null, second.Instance.ShiftLog.Version);
         });
         await second.InvokeAsync(() => second.Instance.DisposeAsync().AsTask());
         await first.InvokeAsync(held.SetResult);
@@ -186,14 +186,14 @@ public sealed class CommitOrderTests : BunitContext
         var second = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var a = new SheetScriptBridge(first.Instance);
         var b = new SheetScriptBridge(second.Instance);
-        await second.InvokeAsync(() => b.CommitAsync(0, 0, "5", false, false, null, second.Instance.ShiftLog.Version));
+        await second.InvokeAsync(() => b.CommitAsync(0, 0, "5", false, false, null, null, second.Instance.ShiftLog.Version));
         await second.InvokeAsync(second.Instance.UndoAsync);
         Task? waiting = null;
         Task<bool>? queued = null;
 
         await first.InvokeAsync(() =>
         {
-            waiting = a.CommitAsync(1, 0, "7", true, false, null, first.Instance.ShiftLog.Version);
+            waiting = a.CommitAsync(1, 0, "7", true, false, null, null, first.Instance.ShiftLog.Version);
             queued = second.Instance.RedoAsync();
         });
         await second.InvokeAsync(() => second.Instance.DisposeAsync().AsTask());
@@ -213,14 +213,14 @@ public sealed class CommitOrderTests : BunitContext
         var second = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet));
         var a = new SheetScriptBridge(first.Instance);
         var b = new SheetScriptBridge(second.Instance);
-        await second.InvokeAsync(() => b.CommitAsync(0, 0, "5", false, false, null, second.Instance.ShiftLog.Version));
+        await second.InvokeAsync(() => b.CommitAsync(0, 0, "5", false, false, null, null, second.Instance.ShiftLog.Version));
         var stored = sheet.GetValue(0, 0);
         Task? waiting = null;
         Task<bool>? queued = null;
 
         await first.InvokeAsync(() =>
         {
-            waiting = a.CommitAsync(1, 0, "7", true, false, null, first.Instance.ShiftLog.Version);
+            waiting = a.CommitAsync(1, 0, "7", true, false, null, null, first.Instance.ShiftLog.Version);
             queued = second.Instance.UndoAsync();
         });
         await second.InvokeAsync(() => second.Instance.DisposeAsync().AsTask());
@@ -256,7 +256,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await first.InvokeAsync(() =>
         {
-            waiting = a.CommitAsync(0, 0, "5", true, false, null, first.Instance.ShiftLog.Version);
+            waiting = a.CommitAsync(0, 0, "5", true, false, null, null, first.Instance.ShiftLog.Version);
             queued = edit.CommitAsync();
         });
         await second.InvokeAsync(() => second.Instance.DisposeAsync().AsTask());
@@ -303,7 +303,7 @@ public sealed class CommitOrderTests : BunitContext
         var version = cut.Instance.ShiftLog.Version;
         cut.Render(p => p.Add(x => x.Sheet, other));
 
-        var result = await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "abc", false, false, null, version));
+        var result = await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "abc", false, false, null, null, version));
 
         Assert.False(result.GetProperty("stored").GetBoolean());
         Assert.Null(other.GetValue(1, 0));
@@ -340,7 +340,7 @@ public sealed class CommitOrderTests : BunitContext
                 await bridge.CutRangeAsync(0, 0, 2, 1, version).ConfigureAwait(true);
                 await bridge.PasteRangeAsync(0, 0, 0, 0, data, version).ConfigureAwait(true);
                 await bridge.PasteRowsAsync(0, 0, 0, 0, false, data, version).ConfigureAwait(true);
-                await bridge.FillAsync(0, 0, 2, 0, "y", null, version).ConfigureAwait(true);
+                await bridge.FillAsync(0, 0, 2, 0, "y", 0, 0, null, null, version).ConfigureAwait(true);
                 await bridge.FillDownAsync(0, 0, 2, 0, version).ConfigureAwait(true);
                 await bridge.FillRightAsync(0, 0, 0, 1, version).ConfigureAwait(true);
                 await bridge.AutoFillAsync(0, 0, 0, 0, 0, 0, 2, 0, false, version).ConfigureAwait(true);
@@ -376,7 +376,7 @@ public sealed class CommitOrderTests : BunitContext
 
         var sent = await cut.InvokeAsync(async () =>
         {
-            await bridge.CommitAsync(0, 0, "a", false, false, null, version).ConfigureAwait(true);
+            await bridge.CommitAsync(0, 0, "a", false, false, null, null, version).ConfigureAwait(true);
             return controller.Invocations["setMap"].Select(static x => x.Arguments[2]).ToArray();
         });
         await cut.InvokeAsync(language.SetVoidResult);
@@ -489,9 +489,9 @@ public sealed class CommitOrderTests : BunitContext
 
         var released = await cut.InvokeAsync(async () => new[]
         {
-            await Canceled(x => bridge.CommitAsync(0, 0, null, false, false, x, version)).ConfigureAwait(true),
+            await Canceled(x => bridge.CommitAsync(0, 0, null, false, false, null, x, version)).ConfigureAwait(true),
             await Canceled(x => bridge.PasteAsync(0, 0, null, false, x, version)).ConfigureAwait(true),
-            await Canceled(x => bridge.FillAsync(0, 0, 0, 0, null, x, version)).ConfigureAwait(true),
+            await Canceled(x => bridge.FillAsync(0, 0, 0, 0, null, 0, 0, null, x, version)).ConfigureAwait(true),
             await Canceled(x => bridge.PasteRangeAsync(0, 0, 0, 0, x, version)).ConfigureAwait(true),
             await Canceled(x => bridge.PasteRowsAsync(0, 0, 0, 0, false, x, version)).ConfigureAwait(true)
         });
@@ -519,8 +519,8 @@ public sealed class CommitOrderTests : BunitContext
             Task? queued = null;
             await first.InvokeAsync(() =>
             {
-                waiting = a.CommitAsync(0, 0, "5", true, false, null, first.Instance.ShiftLog.Version);
-                queued = b.CommitAsync(1, 0, null, true, false, data, second.Instance.ShiftLog.Version);
+                waiting = a.CommitAsync(0, 0, "5", true, false, null, null, first.Instance.ShiftLog.Version);
+                queued = b.CommitAsync(1, 0, null, true, false, null, data, second.Instance.ShiftLog.Version);
             });
             await second.InvokeAsync(() => second.Instance.DisposeAsync().AsTask());
             await first.InvokeAsync(held.SetResult);
@@ -548,9 +548,9 @@ public sealed class CommitOrderTests : BunitContext
 
         var released = await cut.InvokeAsync(async () => new[]
         {
-            await Released(x => bridge.CommitAsync(0, 0, null, false, false, x, version)).ConfigureAwait(true),
+            await Released(x => bridge.CommitAsync(0, 0, null, false, false, null, x, version)).ConfigureAwait(true),
             await Released(x => bridge.PasteAsync(0, 0, null, false, x, version)).ConfigureAwait(true),
-            await Released(x => bridge.FillAsync(0, 0, 0, 0, null, x, version)).ConfigureAwait(true),
+            await Released(x => bridge.FillAsync(0, 0, 0, 0, null, 0, 0, null, x, version)).ConfigureAwait(true),
             await Released(x => bridge.PasteRangeAsync(0, 0, 0, 0, x, version)).ConfigureAwait(true),
             await Released(x => bridge.PasteRowsAsync(0, 0, 0, 0, false, x, version)).ConfigureAwait(true)
         });
@@ -589,8 +589,8 @@ public sealed class CommitOrderTests : BunitContext
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.CellCommitting, e => e.Address.Row == 0 ? throw new InvalidOperationException("app") : Task.CompletedTask));
         var bridge = new SheetScriptBridge(cut.Instance);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "1", true, false, null, cut.Instance.ShiftLog.Version)));
-        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "2", true, false, null, cut.Instance.ShiftLog.Version)).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "1", true, false, null, null, cut.Instance.ShiftLog.Version)));
+        await cut.InvokeAsync(() => bridge.CommitAsync(1, 0, "2", true, false, null, null, cut.Instance.ShiftLog.Version)).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("2", sheet.GetValue(1, 0));
     }
@@ -604,7 +604,7 @@ public sealed class CommitOrderTests : BunitContext
         var bridge = new SheetScriptBridge(cut.Instance);
         await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cut.InvokeAsync(() => bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version)));
         await cut.InvokeAsync(() => bridge.OnActiveCellChangedAsync(0, 0, 0, 0, 0, 0, cut.Instance.ShiftLog.Version));
 
         Assert.Null(sheet.GetValue(0, 0));
@@ -626,7 +626,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            commits = [bridge.CommitAsync(0, 0, "1", true, false, null, cut.Instance.ShiftLog.Version), bridge.CommitAsync(1, 0, "2", true, false, null, cut.Instance.ShiftLog.Version)];
+            commits = [bridge.CommitAsync(0, 0, "1", true, false, null, null, cut.Instance.ShiftLog.Version), bridge.CommitAsync(1, 0, "2", true, false, null, null, cut.Instance.ShiftLog.Version)];
         });
         await cut.InvokeAsync(held.SetResult);
         await Task.WhenAll(commits).WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
@@ -646,7 +646,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            commit = bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version);
+            commit = bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version);
             text = bridge.GetEditTextAsync(0, 0, cut.Instance.ShiftLog.Version);
         });
         Assert.False(text!.IsCompleted);
@@ -674,7 +674,7 @@ public sealed class CommitOrderTests : BunitContext
 
         await cut.InvokeAsync(() =>
         {
-            commit = bridge.CommitAsync(0, 0, "5", true, false, null, cut.Instance.ShiftLog.Version);
+            commit = bridge.CommitAsync(0, 0, "5", true, false, null, null, cut.Instance.ShiftLog.Version);
         });
         await commit!.WaitAsync(Timeout, Xunit.TestContext.Current.CancellationToken);
 

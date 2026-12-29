@@ -21,11 +21,11 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right, ref row, ref column), () => view.OnMenuItemAsync(name, top, left, bottom, right, row, column));
 
     [JSInvokable]
-    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, bool advance, IJSStreamReference? data, int version) =>
+    public Task<JsonElement> CommitAsync(int row, int column, string? text, bool optimistic, bool advance, string? item, IJSStreamReference? data, int version) =>
         RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref row, ref column), Rejected, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
-            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.CommitAsync(row, column, value, optimistic, advance).ConfigureAwait(true));
+            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(row, column, optimistic) : await view.CommitAsync(row, column, value, optimistic, advance, item).ConfigureAwait(true));
         });
 
     [JSInvokable]
@@ -65,11 +65,11 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), Canceled<JsonElement>, () => Task.FromResult(SheetScriptJson.ToElement(view.GetRangeText(top, left, bottom, right))));
 
     [JSInvokable]
-    public Task<JsonElement> FillAsync(int top, int left, int bottom, int right, string? text, IJSStreamReference? data, int version) =>
-        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right), static () => SheetScriptJson.Null, async () =>
+    public Task<JsonElement> FillAsync(int top, int left, int bottom, int right, string? text, int row, int column, string? item, IJSStreamReference? data, int version) =>
+        RunCurrentAsync(version, data, x => ScriptShift.Follow(x, ref top, ref left, ref bottom, ref right, ref row, ref column), static () => SheetScriptJson.Null, async () =>
         {
             var value = text ?? await MusselSheetView.ReadTextAsync(data).ConfigureAwait(true);
-            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(top, left, bottom, right) : await view.FillAsync(top, left, bottom, right, value).ConfigureAwait(true));
+            return SheetScriptJson.ToElement(value is null ? view.RefuseLargeText(top, left, bottom, right) : await view.FillAsync(top, left, bottom, right, value, row, column, item).ConfigureAwait(true));
         });
 
     [JSInvokable]
@@ -129,6 +129,10 @@ internal sealed class SheetScriptBridge(MusselSheetView view)
     [JSInvokable]
     public Task<string> GetEditTextAsync(int row, int column, int version) =>
         RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), Canceled<string>, () => Task.FromResult(view.GetEditText(row, column)));
+
+    [JSInvokable]
+    public Task<string?> GetItemAsync(int row, int column, int version) =>
+        RunCurrentAsync(version, x => ScriptShift.Follow(x, ref row, ref column), static () => null, () => Task.FromResult(view.GetItem(row, column)));
 
     [JSInvokable]
     public Task<string[]?> GetSuggestionsAsync(int row, int column, string text, int version)

@@ -1,5 +1,7 @@
 namespace MusselSheet.Internal;
 
+using System.Runtime.CompilerServices;
+
 internal interface ISheetBinding
 {
     bool IsApplying { get; }
@@ -24,6 +26,8 @@ internal interface IRowsBinding
     void OnRowsRemoved(int index, int count, IReadOnlyList<SheetRow> removed);
 
     void OnColumnsInserted(int index, int count);
+
+    void Remember(SheetChangedEventArgs e);
 
     void OnSourceChanged(string? name, bool reload);
 
@@ -82,6 +86,8 @@ internal sealed class ValueCells(SheetRow[] rows, SheetColumn[] columns)
 
 internal sealed class BindingSync
 {
+    private readonly ConditionalWeakTable<CellData, object?> remembered = [];
+
     private int applying;
 
     public BindingSync(Sheet sheet)
@@ -160,6 +166,28 @@ internal sealed class BindingSync
         {
             ShowValue(target, property, row, column);
         }
+    }
+
+    public void Remember(object target, BoundProperty property, CellData? data)
+    {
+        if (data?.Error is not null)
+        {
+            remembered.AddOrUpdate(data, property.Get(target));
+        }
+    }
+
+    public void ShowRestored(object target, BoundProperty property, int row, int column)
+    {
+        if ((Sheet.Rows[row].Cells[column] is { } data) && remembered.TryGetValue(data, out var before))
+        {
+            remembered.Remove(data);
+            if (Equals(property.Get(target), before))
+            {
+                return;
+            }
+        }
+
+        Show(target, property, row, column);
     }
 
     public void ShowWritten(object target, BoundProperty property, int row, int column)

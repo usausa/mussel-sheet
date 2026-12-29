@@ -1,6 +1,7 @@
 namespace MusselSheet.Internal;
 
 using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
 
 using MusselSheet.Languages;
@@ -195,17 +196,18 @@ internal static class SheetDesigner
             TimeSpan span when (span >= TimeSpan.Zero) && (span < TimeSpan.FromDays(1)) => ("time", TimeOnly.FromTimeSpan(span).ToString("HH:mm:ss", CultureInfo.InvariantCulture)),
             TimeSpan span => ("text", span.ToString("c", CultureInfo.InvariantCulture)),
             decimal or int or long or short or byte or sbyte or uint or ulong or ushort => ("number", Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
-            double number => NumberOrText(number.ToString("R", CultureInfo.InvariantCulture)),
-            float number => NumberOrText(number.ToString("R", CultureInfo.InvariantCulture)),
+            double number => NumberOrText<double>(number.ToString("R", CultureInfo.InvariantCulture)),
+            float number => NumberOrText<float>(number.ToString("R", CultureInfo.InvariantCulture)),
             _ => ("text", Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)
         };
         return new CellValueDesign { Cell = cell.ToString(), Type = type, Value = text };
     }
 
     // A value outside the range of decimal (NaN, infinity), or with digits decimal rounds away, is kept as its text
-    private static (string Type, string Text) NumberOrText(string text) =>
+    private static (string Type, string Text) NumberOrText<T>(string text)
+        where T : IBinaryFloatingPointIeee754<T> =>
         Decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
-        && String.Equals(CellText.ToFloatingPoint<double>(number).ToString("R", CultureInfo.InvariantCulture), text, StringComparison.Ordinal)
+        && String.Equals(CellText.ToFloatingPoint<T>(number).ToString("R", CultureInfo.InvariantCulture), text, StringComparison.Ordinal)
             ? ("number", text)
             : ("text", text);
 
