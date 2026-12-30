@@ -12,6 +12,8 @@ public sealed class CellSettings
 
     public string? MoveGroup { get; set; }
 
+    public int? MoveOrder { get; set; }
+
     public bool? TabStop { get; set; }
 
     public bool? AutoAdvanceEnabled { get; set; }
@@ -71,6 +73,7 @@ public sealed class CellSettings
         Format = Format,
         WrapText = WrapText,
         MoveGroup = MoveGroup,
+        MoveOrder = MoveOrder,
         TabStop = TabStop,
         AutoAdvanceEnabled = AutoAdvanceEnabled,
         Required = Required,

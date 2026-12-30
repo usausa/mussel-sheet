@@ -65,6 +65,24 @@ public sealed class SettingsResolutionTests
     }
 
     [Fact]
+    public void TheMoveOrderOfALaterRuleWinsAndOtherRulesKeepIt()
+    {
+        var sheet = new Sheet(3, 3);
+        sheet.Configure(CellRange.Rows(0, 1), static c => c.MoveOrder = 3);
+        sheet.Configure(CellRange.Cell(1, 1), static c => c.MoveOrder = -1);
+        sheet.Configure(CellRange.Cell(1, 1), static c => c.TabStop = false);
+
+        Assert.Equal(3, sheet.GetSettings(0, 0).MoveOrder);
+        Assert.Equal(-1, sheet.GetSettings(1, 1).MoveOrder);
+        Assert.Null(sheet.GetSettings(2, 2).MoveOrder);
+
+        sheet.InsertRows(2, 1);
+        sheet.DeleteRows(0, 1);
+        int?[] orders = [3, -1, 3, 3, -1, 3, null, null, null];
+        Assert.Equal(orders, Enumerable.Range(0, 9).Select(i => sheet.GetSettings(i / 3, i % 3).MoveOrder));
+    }
+
+    [Fact]
     public void CellsAreTabStopsUntilARuleTurnsItOff()
     {
         var sheet = new Sheet(3, 3);

@@ -76,6 +76,8 @@ public sealed partial class MusselSheetView : IAsyncDisposable
 
     private int ownStructure;
 
+    private List<LineChange>? nestedChanges;
+
     private bool historyShifts;
 
     private int renderHold;
@@ -537,10 +539,7 @@ public sealed partial class MusselSheetView : IAsyncDisposable
     // Rows and columns the app inserts or deletes, also with UndoAsync and RedoAsync, move the active cell in JS; the view's own changes send their selection instead
     private void OnSheetRestructured(object? sender, SheetChangedEventArgs e)
     {
-        if (ownStructure == 0)
-        {
-            FollowStructure(e);
-        }
+        FollowStructure(e);
 
         if (((ownStructure == 0) || historyShifts) && (ShiftOf(e) is { } shift))
         {

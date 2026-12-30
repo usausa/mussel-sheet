@@ -18,6 +18,8 @@ public sealed class SheetColumn : ISizedLine
 
     public int Index { get; internal set; }
 
+    internal bool WasRemoved { get; set; }
+
     public int? Width
     {
         get => width;

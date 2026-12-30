@@ -14,6 +14,8 @@ public sealed record ResolvedCellSettings
 
     public string? MoveGroup { get; init; }
 
+    public int? MoveOrder { get; init; }
+
     public bool TabStop { get; init; } = true;
 
     public bool AutoAdvanceEnabled { get; init; }

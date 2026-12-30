@@ -1123,6 +1123,59 @@ export function findNext(grid, row, col, dir, skip, wrap, accept = null) {
     return null;
 }
 
+export function nextInFlow(grid, row, col, back, skip, wrap, accept = null) {
+    return grid.ordersRows && (wrap || ordersRow(grid, grid.visibleCell(row, col).r))
+        ? nextByOrder(grid, row, col, back, skip, wrap, accept)
+        : findNext(grid, row, col, back ? 'left' : 'right', skip, wrap, accept);
+}
+
+function ordersRow(grid, r) {
+    for (let c = 0; c < grid.cols; c++) {
+        const stop = stopAt(grid, r, c);
+        if (stop && grid.rowOrderAt(stop.r, stop.c) !== Infinity) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function nextByOrder(grid, row, col, back, skip, wrap, accept) {
+    const from = grid.visibleCell(row, col);
+    let after = { order: grid.rowOrderAt(row, col), index: from.c };
+    for (let r = from.r; r >= 0 && r < grid.rows; r += back ? -1 : 1) {
+        let best = null;
+        for (let c = 0; c < grid.cols; c++) {
+            const stop = stopAt(grid, r, c);
+            if (!stop) {
+                continue;
+            }
+
+            const key = { order: grid.rowOrderAt(stop.r, stop.c), index: c, stop };
+            if (isBetween(after, key, best, back) && (!accept || accept(stop.r, stop.c)) && (!skip || !grid.isDisabled(stop.r, stop.c))) {
+                best = key;
+            }
+        }
+
+        if (best || !wrap) {
+            return best?.stop ?? null;
+        }
+
+        after = null;
+    }
+
+    return null;
+}
+
+function isBetween(after, key, best, back) {
+    const step = back ? -1 : 1;
+    return (!after || compareOrder(key, after) * step > 0) && (!best || compareOrder(key, best) * step < 0);
+}
+
+function compareOrder(a, b) {
+    return a.order === b.order ? a.index - b.index : a.order < b.order ? -1 : 1;
+}
+
 export function firstInputCell(grid) {
     for (let r = 0; r < grid.rows; r++) {
         for (let c = 0; c < grid.cols; c++) {
@@ -1251,7 +1304,39 @@ export function nextInGroup(grid, group, row, col, order, back, skip, cycle = tr
         return null;
     }
 
+    if (grid.orderedGroups?.has(group)) {
+        const next = orderedInGroup(grid, group, box, { r: row, c: col }, order, back, skip) ?? (cycle ? orderedInGroup(grid, group, box, null, order, back, skip) : null);
+        return next && (next.r !== row || next.c !== col) ? next : null;
+    }
+
     return nextInRange(grid, box, row, col, order, back, skip, cycle, (r, c) => grid.groupAt(r, c) === group);
+}
+
+function orderedInGroup(grid, group, box, from, order, back, skip) {
+    const width = box.right - box.left + 1;
+    const height = box.bottom - box.top + 1;
+    let after = null;
+    if (from) {
+        const merge = grid.mergeAt(from.r, from.c);
+        const { r, c } = merge ? mergeStop(grid, merge, box) : from;
+        after = { order: grid.orderAt(from.r, from.c), index: order === 'row' ? (r - box.top) * width + c - box.left : (c - box.left) * height + r - box.top };
+    }
+
+    let best = null;
+    for (let index = 0; index < width * height; index++) {
+        const { r, c } = rangeCell(box, index, order);
+        const stop = stopAt(grid, r, c, box);
+        if (!stop) {
+            continue;
+        }
+
+        const key = { order: grid.orderAt(stop.r, stop.c), index, stop };
+        if (isBetween(after, key, best, back) && grid.groupAt(stop.r, stop.c) === group && !grid.isPassed(stop.r, stop.c) && (!skip || !grid.isDisabled(stop.r, stop.c))) {
+            best = key;
+        }
+    }
+
+    return best?.stop ?? null;
 }
 
 export function firstInGroup(grid, group, order, back, skip) {
@@ -1260,6 +1345,11 @@ export function firstInGroup(grid, group, order, back, skip) {
         return null;
     }
 
+    return grid.orderedGroups?.has(group) ? orderedInGroup(grid, group, box, null, order, back, skip) : edgeOfGroup(grid, group, order, back, skip);
+}
+
+export function edgeOfGroup(grid, group, order, back, skip) {
+    const box = grid.groupBounds.get(group);
     const count = (box.bottom - box.top + 1) * (box.right - box.left + 1);
     for (let step = 0; step < count; step++) {
         const { r, c } = rangeCell(box, back ? count - 1 - step : step, order);
@@ -1291,6 +1381,61 @@ export function nextAcrossGroups(grid, group, row, col, order, back, skip) {
     }
 
     return null;
+}
+
+export function enterTarget(grid, opts, row, col, back, start = col) {
+    const down = opts.enterDirection === 'down';
+    return flowTarget(grid, opts, row, col, down ? 'col' : 'row', back, start, (r, c, reverse, accept, skip) => down
+        ? findNext(grid, r, c, reverse ? 'up' : 'down', skip, false, accept)
+        : nextInFlow(grid, r, c, reverse, skip, opts.rowEnd === 'next', accept));
+}
+
+export function tabTarget(grid, opts, row, col, back) {
+    return flowTarget(grid, opts, row, col, 'row', back, col, (r, c, reverse, accept, skip) => nextInFlow(grid, r, c, reverse, skip, opts.rowEnd === 'next', accept));
+}
+
+function flowTarget(grid, opts, row, col, order, back, start, normal) {
+    const skip = opts.skipReadOnly !== 'none';
+    const outside = (r, c) => grid.groupAt(r, c) === null && !grid.isPassed(r, c);
+    const group = grid.groupAt(row, col);
+    if (group !== null) {
+        if (opts.groupEnd !== 'next') {
+            return nextInGroup(grid, group, row, col, order, back, skip);
+        }
+
+        const next = nextAcrossGroups(grid, group, row, col, order, back, skip);
+        if (next) {
+            return next;
+        }
+
+        const from = grid.orderedGroups.has(group) ? edgeOfGroup(grid, group, order, !back, skip) : null;
+        return normal(from?.r ?? row, from?.c ?? start, back, outside, skip);
+    }
+
+    if (opts.groupEnd !== 'next') {
+        return normal(row, start, back, outside, skip);
+    }
+
+    const firsts = new Map();
+    const first = name => {
+        if (!firsts.has(name)) {
+            firsts.set(name, firstInGroup(grid, name, order, back, skip));
+        }
+        return firsts.get(name);
+    };
+    const next = normal(row, start, back, (r, c) => {
+        const name = grid.groupAt(r, c);
+        return name === null ? !grid.isPassed(r, c) && (!skip || !grid.isDisabled(r, c)) : first(name) !== null;
+    }, false);
+    const name = next ? grid.groupAt(next.r, next.c) : null;
+    if (name === null) {
+        return next;
+    }
+
+    const last = back ? grid.groupOrder.at(-1) : grid.groupOrder[0];
+    const edge = edgeOfGroup(grid, last, order, back, skip);
+    const exit = edge ? normal(edge.r, edge.c, !back, outside, skip) : null;
+    return first(exit && exit.r === row && exit.c === col ? last : name);
 }
 
 function groupBounds(rules, patterns, rowPatterns) {
@@ -1730,6 +1875,9 @@ export class SheetMap {
             }
         }
 
+        const ordered = this.rules.filter(x => x.order !== undefined);
+        this.ordersRows = ordered.some(x => !x.group);
+        this.orderedGroups = new Set(ordered.map(x => x.group));
         this.groupBounds = groupBounds(this.rules, this.patterns, this.rowPatterns);
         this.groupOrder = [...this.groupBounds].sort(([, a], [, b]) => a.top - b.top || a.left - b.left).map(([name]) => name);
     }
@@ -1809,6 +1957,14 @@ export class SheetMap {
 
     groupAt(r, c) {
         return this.rule(r, c).group ?? null;
+    }
+
+    orderAt(r, c) {
+        return this.rule(r, c).order ?? Infinity;
+    }
+
+    rowOrderAt(r, c) {
+        return this.groupAt(r, c) === null ? this.orderAt(r, c) : Infinity;
     }
 
     isPassed(r, c) {
@@ -3436,17 +3592,14 @@ class SheetController {
             return;
         }
 
-        const order = direction === 'right' ? 'row' : 'col';
         if (this.hasRange()) {
-            this.moveInRange(order, back);
+            this.moveInRange(direction === 'right' ? 'row' : 'col', back);
             return;
         }
 
         // Enter after Tabbing right returns to the column where the Tab run started, one row down (as in Excel)
-        const col = direction === 'down' && !back && this.tabStartCol >= 0 ? this.tabStartCol : this.col;
-        const next = this.flowTarget(order, back, col, (r, c, reverse, accept, skip) => direction === 'down'
-            ? findNext(this.map, r, c, reverse ? 'up' : 'down', skip, false, accept)
-            : findNext(this.map, r, c, reverse ? 'left' : 'right', skip, this.opts.rowEnd === 'next', accept));
+        const start = direction === 'down' && !back && this.tabStartCol >= 0 ? this.tabStartCol : this.col;
+        const next = enterTarget(this.map, this.opts, this.row, this.col, back, start);
 
         // Only an input cell adds a row, never a read-only cell or label, even with no input cell below
         if (next) {
@@ -3458,43 +3611,6 @@ class SheetController {
 
     cyclesInGroup() {
         return this.opts.groupEnd !== 'next' && this.currentGroup() !== null;
-    }
-
-    flowTarget(order, back, col, normal) {
-        const skip = this.opts.skipReadOnly !== 'none';
-        const outside = (r, c) => this.map.groupAt(r, c) === null && !this.map.isPassed(r, c);
-        const group = this.currentGroup();
-        if (group !== null) {
-            if (this.opts.groupEnd !== 'next') {
-                return nextInGroup(this.map, group, this.row, this.col, order, back, skip);
-            }
-
-            return nextAcrossGroups(this.map, group, this.row, this.col, order, back, skip) ?? normal(this.row, col, back, outside, skip);
-        }
-
-        if (this.opts.groupEnd !== 'next') {
-            return normal(this.row, col, back, outside, skip);
-        }
-
-        const firsts = new Map();
-        const first = name => {
-            if (!firsts.has(name)) {
-                firsts.set(name, firstInGroup(this.map, name, order, back, skip));
-            }
-            return firsts.get(name);
-        };
-        const next = normal(this.row, col, back, (r, c) => {
-            const name = this.map.groupAt(r, c);
-            return name === null ? !this.map.isPassed(r, c) && (!skip || !this.map.isDisabled(r, c)) : first(name) !== null;
-        }, false);
-        const name = next ? this.map.groupAt(next.r, next.c) : null;
-        if (name === null) {
-            return next;
-        }
-
-        const edge = first(back ? this.map.groupOrder.at(-1) : this.map.groupOrder[0]);
-        const exit = edge ? normal(edge.r, edge.c, !back, outside, skip) : null;
-        return exit && exit.r === this.row && exit.c === this.col ? edge : first(name);
     }
 
     async addRow() {
@@ -3527,11 +3643,7 @@ class SheetController {
     }
 
     tabTarget(back) {
-        if (this.map.isEmpty) {
-            return null;
-        }
-
-        return this.flowTarget('row', back, this.col, (r, c, reverse, accept, skip) => findNext(this.map, r, c, reverse ? 'left' : 'right', skip, this.opts.rowEnd === 'next', accept));
+        return this.map.isEmpty ? null : tabTarget(this.map, this.opts, this.row, this.col, back);
     }
 
     currentGroup() {

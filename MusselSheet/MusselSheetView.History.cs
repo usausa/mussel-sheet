@@ -33,7 +33,7 @@ public sealed partial class MusselSheetView
                 var range = entry switch
                 {
                     CellsEdited edited => await ApplyEditAsync(edited, redo).ConfigureAwait(true),
-                    StructureEdited structure => ApplyStructure(structure, redo, shifts),
+                    StructureEdited structure => ReplayStructure(structure, redo, shifts),
                     _ => null
                 };
                 target = range ?? target;

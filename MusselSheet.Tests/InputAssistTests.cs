@@ -31,16 +31,18 @@ public sealed class InputAssistTests : BunitContext
     }
 
     [Fact]
-    public void MapCarriesTheInputMessageAndMoveGroup()
+    public void MapCarriesTheInputMessageMoveGroupAndMoveOrder()
     {
         var sheet = new Sheet(2, 3);
         sheet.Range("A1:C1").Configure(c =>
         {
             c.MoveGroup = "見出し";
+            c.MoveOrder = 2;
             c.InputMessage = "見出しの説明";
         });
         sheet.Range("B1").Configure(static c =>
         {
+            c.MoveOrder = 0;
             c.TabStop = false;
             c.AutoAdvanceEnabled = true;
         });
@@ -56,6 +58,11 @@ public sealed class InputAssistTests : BunitContext
         Assert.Equal("見出し", map.Rules[first[0]].Group);
         Assert.Equal("見出しの説明", map.Rules[first[1]].Note);
         Assert.Null(map.Rules[first[2]].Group);
+        int?[] orders = [2, 0, 2];
+        Assert.Equal(orders, first.Select(x => map.Rules[x].Order));
+        Assert.Null(map.Rules[map.Patterns[map.RowPatterns[1]][0]].Order);
+        Assert.Equal(0, sheet.GetSettings(0, 1).MoveOrder);
+        Assert.Null(sheet.GetSettings(1, 0).MoveOrder);
         Assert.True(map.Rules[first[0]].TabStop);
         Assert.False(map.Rules[first[1]].TabStop);
         Assert.False(map.Rules[first[0]].AutoAdvance);

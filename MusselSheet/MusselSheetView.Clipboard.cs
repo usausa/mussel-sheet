@@ -221,7 +221,7 @@ public sealed partial class MusselSheetView
         var anchor = rows[^1];
         var before = Relocate(selectedRows, selectedColumns) ?? range;
         var after = new CellRange(range.Top, range.Left, range.Bottom + count, range.Right);
-        var entry = new RowsEdited(true, anchor, Sheet.CreateRows(count, anchor.Height), anchor.Index + 1, false, before, after);
+        var entry = new RowsEdited(true, Sheet.CreateRows(count, anchor.Height), anchor.Index + 1, false, before, after);
         Perform(entry);
         return entry;
     }

@@ -27,7 +27,7 @@ internal static class RangeTransform
             }
             else if (unbounded || (end >= index))
             {
-                AddSpanning(result, rule, axis, index, count, inherit);
+                AddSpanning(result, rule, axis, index, count, inherit && ((source is not { } from) || ((from >= start) && (from <= (unbounded ? CellRange.End : end + count)))));
             }
             else
             {

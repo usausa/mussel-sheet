@@ -22,7 +22,7 @@ public sealed partial class MusselSheetView
 
         // Undo returns to the cell where Enter was pressed; redo goes back to the added row
         var index = anchor.Index + 1;
-        var entry = new RowsEdited(true, anchor, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, cellColumn.Index), CellRange.Cell(index, cellColumn.Index));
+        var entry = new RowsEdited(true, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, cellColumn.Index), CellRange.Cell(index, cellColumn.Index));
         Perform(entry);
         await SyncMapAsync().ConfigureAwait(true);
         return true;
@@ -78,7 +78,7 @@ public sealed partial class MusselSheetView
 
         var index = below ? anchor.Index + 1 : anchor.Index;
         var after = new CellRange(index, span.First, index + count - 1, span.Last);
-        var entry = new RowsEdited(true, index > 0 ? Sheet.Rows[index - 1] : null, Sheet.CreateRows(count, anchor.Height), index, !below, before, after);
+        var entry = new RowsEdited(true, Sheet.CreateRows(count, anchor.Height), index, !below, before, after);
         Perform(entry);
         return entry;
     }
@@ -105,7 +105,7 @@ public sealed partial class MusselSheetView
         }
 
         var moved = Relocate(rows, columns, selection);
-        var entry = new RowsEdited(false, moved.Top > 0 ? Sheet.Rows[moved.Top - 1] : null, rows, moved.Top, false, moved, moved) { Present = true };
+        var entry = new RowsEdited(false, rows, moved.Top, false, moved, moved) { Present = true };
         Perform(entry);
         return Clipped(selection, active, moved);
     }
@@ -125,7 +125,7 @@ public sealed partial class MusselSheetView
         var index = right ? anchor.Index + 1 : anchor.Index;
         var before = Relocate(rows, columns, selection);
         var after = new CellRange(before.Top, index, before.Bottom, index + count - 1);
-        var entry = new ColumnsEdited(true, index > 0 ? Sheet.Columns[index - 1] : null, Sheet.CreateColumns(count, anchor.Width), index, !right, before, after);
+        var entry = new ColumnsEdited(true, Sheet.CreateColumns(count, anchor.Width), index, !right, before, after);
         Perform(entry);
         return (after, new CellAddress(before.Top + active.Row - selection.Top, index));
     }
@@ -147,7 +147,7 @@ public sealed partial class MusselSheetView
         }
 
         var moved = Relocate(rows, columns, selection);
-        var entry = new ColumnsEdited(false, moved.Left > 0 ? Sheet.Columns[moved.Left - 1] : null, columns, moved.Left, false, moved, moved) { Present = true };
+        var entry = new ColumnsEdited(false, columns, moved.Left, false, moved, moved) { Present = true };
         Perform(entry);
         return Clipped(selection, active, moved);
     }
@@ -155,6 +155,7 @@ public sealed partial class MusselSheetView
     // A computation can throw when the rows or columns are already in place, so the step is recorded all the same
     private void Perform(StructureEdited entry)
     {
+        history.Settle(Sheet.Rules);
         try
         {
             ApplyStructure(entry, true, false);
@@ -162,6 +163,31 @@ public sealed partial class MusselSheetView
         finally
         {
             history.Record(entry);
+            FollowNested();
+        }
+    }
+
+    private CellRange? ReplayStructure(StructureEdited entry, bool redo, bool shifts)
+    {
+        if (history.GoesBack(entry, redo))
+        {
+            return null;
+        }
+
+        history.Settle(Sheet.Rules, entry);
+        var present = entry.Present;
+        try
+        {
+            return ApplyStructure(entry, redo, shifts);
+        }
+        finally
+        {
+            if (entry.Present == present)
+            {
+                history.Stall(entry, redo);
+            }
+
+            FollowNested();
         }
     }
 
@@ -188,6 +214,7 @@ public sealed partial class MusselSheetView
     private void OwnStructure(Action change)
     {
         ownStructure++;
+        nestedChanges = null;
         try
         {
             change();
@@ -198,15 +225,15 @@ public sealed partial class MusselSheetView
         }
     }
 
-    // Null if the rows are already in or the row above is gone; otherwise target shifted to where they went
+    // Null if the rows are already in or the app merged cells across their place; otherwise target shifted to where they went
     private CellRange? PutBack(RowsEdited entry, CellRange target)
     {
-        if (entry.Present || ((entry.Above is { } above) && !Sheet.Contains(above)) || entry.Rows.Any(Sheet.Contains))
+        if (entry.Present || entry.Rows.Any(Sheet.Contains))
         {
             return null;
         }
 
-        var index = entry.Above is null ? 0 : entry.Above.Index + 1;
+        var index = entry.Block.Index;
         if (MergedAcross(entry, Axis.Row, index))
         {
             return null;
@@ -231,6 +258,8 @@ public sealed partial class MusselSheetView
         }
 
         var (index, count) = (entry.Rows[0].Index, entry.Rows.Count);
+        entry.Block.MoveTo(index, count);
+        entry.Block.Above = index > 0 ? Sheet.Rows[index - 1] : null;
         var before = Sheet.Rules.ToArray();
         var rules = RulesToTake(entry, Axis.Row, index, count);
         var (merges, mergesBefore) = MergesToTake(entry, Axis.Row, index, count);
@@ -242,12 +271,12 @@ public sealed partial class MusselSheetView
 
     private CellRange? PutBack(ColumnsEdited entry, CellRange target)
     {
-        if (entry.Present || ((entry.Left is { } left) && !Sheet.Contains(left)) || entry.Columns.Any(Sheet.Contains))
+        if (entry.Present || entry.Columns.Any(Sheet.Contains))
         {
             return null;
         }
 
-        var index = entry.Left is null ? 0 : entry.Left.Index + 1;
+        var index = entry.Block.Index;
         if (MergedAcross(entry, Axis.Column, index))
         {
             return null;
@@ -271,6 +300,8 @@ public sealed partial class MusselSheetView
         }
 
         var (index, count) = (entry.Columns[0].Index, entry.Columns.Count);
+        entry.Block.MoveTo(index, count);
+        entry.Block.Above = index > 0 ? Sheet.Columns[index - 1] : null;
         var before = Sheet.Rules.ToArray();
         var rules = RulesToTake(entry, Axis.Column, index, count);
         var (merges, mergesBefore) = MergesToTake(entry, Axis.Column, index, count);
@@ -283,91 +314,41 @@ public sealed partial class MusselSheetView
 
     private void FollowStructure(SheetChangedEventArgs e)
     {
+        var change = ChangeOf(e);
+        if (ownStructure == 0)
+        {
+            if (history.CanUndo || history.CanRedo)
+            {
+                history.Follow([change], Sheet.Rules);
+            }
+        }
+        else if (nestedChanges is null)
+        {
+            nestedChanges = [];
+        }
+        else
+        {
+            nestedChanges.Add(change);
+        }
+    }
+
+    private void FollowNested()
+    {
+        if (nestedChanges is { Count: > 0 } changes)
+        {
+            history.Follow(changes, Sheet.Rules);
+        }
+
+        nestedChanges = null;
+    }
+
+    private LineChange ChangeOf(SheetChangedEventArgs e)
+    {
         var axis = e.Kind is SheetChangeKind.RowsInserted or SheetChangeKind.RowsDeleted ? Axis.Row : Axis.Column;
         var inserted = e.Kind is SheetChangeKind.RowsInserted or SheetChangeKind.ColumnsInserted;
-        FollowRules(history.UndoOrder, e, axis, inserted);
-        FollowRules(history.RedoOrder, e, axis, inserted);
-        FollowMerges(history.UndoOrder, e, axis, inserted);
-        FollowMerges(history.RedoOrder, e, axis, inserted);
+        var returns = inserted && (axis == Axis.Row ? Sheet.Rows[e.Index].WasRemoved : Sheet.Columns[e.Index].WasRemoved);
+        return new LineChange(axis, inserted, e.Index, e.Count, e.InheritedFrom, returns ? [.. LinesOf(axis).Skip(e.Index).Take(e.Count)] : null);
     }
-
-    private void FollowRules(IEnumerable<EditEntry> entries, SheetChangedEventArgs e, Axis axis, bool inserted)
-    {
-        var rules = Sheet.Rules;
-        var (index, source) = (e.Index, e.InheritedFrom);
-        var following = true;
-        foreach (var step in entries.OfType<StructureEdited>())
-        {
-            if (following && (step.RulesWith is { } with) && (step.RulesWithout is { } without))
-            {
-                var current = Moved(step.Present ? with : without, axis, inserted, index, e.Count, source);
-                if (rules.Take(current.Count).SequenceEqual(current) && (OtherSide(step, e, axis, index, source) is { FromStep: false } other))
-                {
-                    IReadOnlyList<SettingsRule> kept = rules.Take(current.Count).ToArray();
-                    IReadOnlyList<SettingsRule> moved = Moved(step.Present ? without : with, axis, inserted, other.Index, e.Count, other.Source);
-                    (step.RulesWith, step.RulesWithout) = step.Present ? (kept, moved) : (moved, kept);
-                    (rules, index, source) = (moved, other.Index, other.Source);
-                    continue;
-                }
-            }
-
-            following = false;
-            (step.RulesWith, step.RulesWithout) = (null, null);
-        }
-    }
-
-    private void FollowMerges(IEnumerable<EditEntry> entries, SheetChangedEventArgs e, Axis axis, bool inserted)
-    {
-        var index = e.Index;
-        var following = true;
-        foreach (var step in entries.OfType<StructureEdited>())
-        {
-            if (following && (step.MergesWith is { } with) && (step.MergesWithout is { } without) && (OtherSide(step, e, axis, index, null) is { } other))
-            {
-                IReadOnlyList<CellRange> current = MovedMerges(step.Present ? with : without, axis, inserted, index, e.Count);
-                IReadOnlyList<CellRange> moved = MovedMerges(step.Present ? without : with, axis, inserted, other.Index, e.Count);
-                (step.MergesWith, step.MergesWithout) = step.Present ? (current, moved) : (moved, current);
-                index = other.Index;
-                continue;
-            }
-
-            following = false;
-            (step.MergesWith, step.MergesWithout) = (null, null);
-        }
-    }
-
-    private (int Index, int? Source, bool FromStep)? OtherSide(StructureEdited step, SheetChangedEventArgs e, Axis axis, int index, int? source)
-    {
-        if ((step is RowsEdited) != (axis == Axis.Row))
-        {
-            return (index, source, false);
-        }
-
-        if (PlaceOf(step) is not { } place)
-        {
-            return null;
-        }
-
-        var fromStep = (e.InheritedFrom is { } from) && (from >= place.First) && (from <= place.Last);
-        return (e.Index > place.Last ? index + place.Shift : index, e.InheritedFrom > place.Last ? source + place.Shift : source, fromStep);
-    }
-
-    private (int First, int Last, int Shift)? PlaceOf(StructureEdited step) => step switch
-    {
-        RowsEdited { Present: true } rows => Span(rows.Rows) is { } span ? (span.First, span.Last, -rows.Rows.Count) : null,
-        RowsEdited rows => (((rows.Above is { } above) && !Sheet.Contains(above)) || rows.Rows.Any(Sheet.Contains)) ? null : Gap(rows.Above?.Index ?? -1, rows.Rows.Count),
-        ColumnsEdited { Present: true } columns => Span(columns.Columns) is { } span ? (span.First, span.Last, -columns.Columns.Count) : null,
-        ColumnsEdited columns => (((columns.Left is { } left) && !Sheet.Contains(left)) || columns.Columns.Any(Sheet.Contains)) ? null : Gap(columns.Left?.Index ?? -1, columns.Columns.Count),
-        _ => null
-    };
-
-    private static (int First, int Last, int Shift) Gap(int after, int count) => (after + 1, after, count);
-
-    private static List<SettingsRule> Moved(IReadOnlyList<SettingsRule> rules, Axis axis, bool inserted, int index, int count, int? source) =>
-        inserted ? RangeTransform.Insert(rules, axis, index, count, source is not null, source) : RangeTransform.Remove(rules, axis, index, count);
-
-    private static List<CellRange> MovedMerges(IReadOnlyList<CellRange> merges, Axis axis, bool inserted, int index, int count) =>
-        inserted ? RangeTransform.InsertMerges(merges, axis, index, count) : RangeTransform.RemoveMerges(merges, axis, index, count);
 
     private bool MergedAcross(StructureEdited entry, Axis axis, int index) =>
         (entry.MergesWithout is { } without) && Sheet.MergeAreas.Any(x => Straddles(x, axis, index) && !without.Contains(x));

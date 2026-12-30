@@ -117,6 +117,7 @@ Everything is optional, and later settings win item by item. `Sheet.GetSettings`
 | `Format` | A .NET format string; dates also take the era symbols of the sheet's culture (`ggge年M月d日`) |
 | `WrapText` | Alt+Enter adds a line break, and the text wraps in the cell |
 | `MoveGroup` | Enter and Tab go through cells of the same name like a selected range; see `Sheet.MoveGroupEndMode` |
+| `MoveOrder` | A number for the order of Enter and Tab, in the move group or else in the row; smaller numbers come first, and cells without one come last |
 | `TabStop` | `false` makes Enter and Tab pass over the cell; arrows and clicks still stop there |
 | `AutoAdvanceEnabled` | Moves on like Tab when typing reaches `MaxLength`, `MaxByteLength` or a filled `Mask` |
 | `Required`, `Minimum`, `Maximum`, `MaxLength`, `MaxByteLength`, `Pattern` | Input rules; the limits (`CellBound`) take a number, a `DateOnly` or a `TimeOnly`. `MaxLength` of a `Number` cell is the number of digits |

@@ -346,7 +346,7 @@ public sealed class ComputationTests : BunitContext
     }
 
     [Fact]
-    public async Task DeletedDetailRowsInheritFromTheRowAboveWhenItWasOutAsTheAppAddedAnElement()
+    public async Task DeletedDetailRowsTakeTheirSettingsBackWhenTheRowAboveWasOutAsTheAppAddedAnElement()
     {
         var order = new Order { Lines = { new Line { Name = "a", Quantity = 1m, Price = 10m }, new Line { Name = "b", Quantity = 2m, Price = 10m } } };
         var sheet = new Sheet(7, 4);
@@ -366,11 +366,9 @@ public sealed class ComputationTests : BunitContext
         await cut.InvokeAsync(cut.Instance.UndoAsync);
         await cut.InvokeAsync(cut.Instance.UndoAsync);
 
-        for (var row = 2; row <= 5; row++)
-        {
-            Assert.Equal(CellKind.Date, sheet.GetSettings(row, 1).Kind);
-            Assert.Equal(CellKind.Date, sheet.GetSettings(row, 2).Kind);
-        }
+        CellKind[] expected = [CellKind.Date, CellKind.Number, CellKind.Number, CellKind.Number];
+        Assert.Equal(expected, Enumerable.Range(2, 4).Select(x => sheet.GetSettings(x, 1).Kind));
+        Assert.Equal(expected, Enumerable.Range(2, 4).Select(x => sheet.GetSettings(x, 2).Kind));
     }
 
     [Theory]

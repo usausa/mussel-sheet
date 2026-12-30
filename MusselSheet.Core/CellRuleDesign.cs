@@ -14,6 +14,8 @@ public sealed class CellRuleDesign
 
     public string? MoveGroup { get; set; }
 
+    public int? MoveOrder { get; set; }
+
     public bool? TabStop { get; set; }
 
     public bool? AutoAdvanceEnabled { get; set; }

@@ -41,6 +41,8 @@ import {
     nextInGroup,
     firstInGroup,
     nextAcrossGroups,
+    enterTarget,
+    tabTarget,
     indexAt,
     menuKind,
     menuEntries,
@@ -991,6 +993,190 @@ test('a TabStop of false is passed over by moves in a range and in a group', () 
     assert.deepEqual(nextInRange(map, range, 4, 2, 'row', true, false), { r: 4, c: 0 });
     assert.equal(nextInRange(map, range, 4, 2, 'row', false, false, false), null);
     assert.deepEqual(findNext(map, 4, 0, 'right', false, false), { r: 4, c: 1 });
+});
+
+// ---- Move order ----
+
+function flowSheet({ rows, cols, cells, merges = [], hiddenRows = [], hiddenCols = [] }) {
+    const heights = hiddenRows.flatMap(r => [r, 0]);
+    const rules = [];
+    const patterns = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => rules.push(rule('text', cells[`${r},${c}`] ?? {})) - 1));
+    return new SheetMap({
+        rows,
+        columns: cols,
+        headerHeight: 24,
+        rowHeaderWidth: 40,
+        columnWidths: Array.from({ length: cols }, (_, c) => hiddenCols.includes(c) ? 0 : 100),
+        defaultRowHeight: 24,
+        customRowHeights: heights,
+        rules,
+        patterns,
+        rowPatterns: patterns.map((_, r) => r),
+        merges,
+        messages,
+    });
+}
+
+const FLOW = { enterDirection: 'right', rowEnd: 'next', skipReadOnly: 'enterTab', groupEnd: 'cycle' };
+
+function pathOf(move, start, back = false) {
+    const path = [];
+    for (let cell = start; cell && path.length < 100; cell = move(cell.r, cell.c, back)) {
+        const name = `${cell.r},${cell.c}`;
+        if (path.includes(name)) {
+            break;
+        }
+        path.push(name);
+    }
+    return path;
+}
+
+test('the numbers of a row set the order of Tab and Enter to the right in that row, before the cells without one, and back the same way', () => {
+    const map = flowSheet({ rows: 2, cols: 4, cells: { '0,0': { order: 2 }, '0,2': { order: 1 }, '1,3': { order: -1 }, '1,1': { disabled: true, order: -2 } } });
+    const path = ['0,2', '0,0', '0,1', '0,3', '1,3', '1,0', '1,2'];
+    for (const move of [(r, c, back) => tabTarget(map, FLOW, r, c, back), (r, c, back) => enterTarget(map, FLOW, r, c, back)]) {
+        assert.deepEqual(pathOf(move, { r: 0, c: 2 }), path);
+        assert.deepEqual(pathOf(move, { r: 1, c: 2 }, true), [...path].reverse());
+    }
+});
+
+test('a row ends at its last number, and rows without one move as before', () => {
+    const map = flowSheet({ rows: 2, cols: 3, cells: { '0,0': { order: 3 }, '0,1': { order: 1 }, '0,2': { order: 2 } } });
+    const stop = { ...FLOW, rowEnd: 'stop' };
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, stop, r, c, back), { r: 0, c: 1 }), ['0,1', '0,2', '0,0']);
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, stop, r, c, back), { r: 0, c: 0 }, true), ['0,0', '0,2', '0,1']);
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, stop, r, c, back), { r: 1, c: 0 }), ['1,0', '1,1', '1,2']);
+});
+
+test('Enter down keeps its column outside a group, whatever the numbers are', () => {
+    const map = flowSheet({ rows: 3, cols: 2, cells: { '0,0': { order: 2 }, '0,1': { order: 1 }, '1,1': { order: 5 }, '2,1': { order: 4 } } });
+    const down = { ...FLOW, enterDirection: 'down' };
+    assert.deepEqual(pathOf((r, c, back) => enterTarget(map, down, r, c, back), { r: 0, c: 1 }), ['0,1', '1,1', '2,1']);
+});
+
+test('the numbers of a group order the whole group, and equal ones follow the direction of the move', () => {
+    const g = order => ({ group: 'g', order });
+    const map = flowSheet({ rows: 2, cols: 3, cells: { '0,0': g(2), '0,1': g(1), '1,0': g(1), '1,1': g(1), '0,2': g(), '1,2': g() } });
+    const down = { ...FLOW, enterDirection: 'down' };
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, down, r, c, back), { r: 0, c: 1 }), ['0,1', '1,0', '1,1', '0,0', '0,2', '1,2']);
+    assert.deepEqual(pathOf((r, c, back) => enterTarget(map, down, r, c, back), { r: 1, c: 0 }), ['1,0', '0,1', '1,1', '0,0', '0,2', '1,2']);
+    assert.deepEqual(enterTarget(map, down, 1, 2, false), { r: 1, c: 0 });
+    assert.deepEqual(enterTarget(map, down, 1, 0, true), { r: 1, c: 2 });
+});
+
+test('a group whose only stop is the current cell does not move', () => {
+    const map = flowSheet({ rows: 1, cols: 2, cells: { '0,0': { group: 'g', order: 1 }, '0,1': { group: 'g', order: 2, disabled: true } } });
+    assert.equal(tabTarget(map, FLOW, 0, 0, false), null);
+    assert.deepEqual(tabTarget(map, FLOW, 0, 1, false), { r: 0, c: 0 });
+});
+
+test('with NextGroup, numbers do not change where a group is entered from and left to', () => {
+    const g = (group, order) => ({ group, order });
+    const cells = { '1,0': g('a', 4), '1,1': g('a', 3), '2,0': g('a', 2), '2,1': g('a', 1), '1,3': g('b', 1), '2,3': g('b') };
+    const map = flowSheet({ rows: 4, cols: 4, cells: { ...cells, '1,2': { disabled: true }, '2,2': { disabled: true } } });
+    const next = { ...FLOW, groupEnd: 'next' };
+    const path = ['0,0', '0,1', '0,2', '0,3', '2,1', '2,0', '1,1', '1,0', '1,3', '2,3', '3,0', '3,1', '3,2', '3,3'];
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 0, c: 0 }), path);
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 3, c: 3 }, true), [...path].reverse());
+
+    const down = { ...next, enterDirection: 'down' };
+    const column = ['0,0', '2,1', '2,0', '1,1', '1,0', '1,3', '2,3', '3,3'];
+    assert.deepEqual(pathOf((r, c, back) => enterTarget(map, down, r, c, back), { r: 0, c: 0 }), column);
+    assert.deepEqual(pathOf((r, c, back) => enterTarget(map, down, r, c, back), { r: 3, c: 3 }, true), [...column].reverse());
+});
+
+test('with NextGroup, the way back enters the last group from the cell its numbers left to', () => {
+    const g = (group, order) => ({ group, order });
+    const cells = { '0,0': g('a'), '2,0': g('a'), '2,1': g('a'), '2,2': g('a'), '2,3': g('a'), '0,3': g('b', 2), '1,3': g('b', 1) };
+    const map = flowSheet({ rows: 4, cols: 4, cells });
+    const next = { ...FLOW, groupEnd: 'next' };
+    const path = ['0,0', '2,0', '2,1', '2,2', '2,3', '1,3', '0,3', '3,0'];
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 0, c: 0 }).slice(0, path.length), path);
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 3, c: 0 }, true).slice(0, path.length), [...path].reverse());
+});
+
+test('without row wrap, a row without numbers still moves into a merge from the row above', () => {
+    const map = flowSheet({ rows: 3, cols: 3, cells: { '2,2': { order: 1 } }, merges: [0, 1, 1, 1] });
+    const stop = { ...FLOW, rowEnd: 'stop' };
+    assert.deepEqual(tabTarget(map, stop, 1, 0, false), { r: 0, c: 1 });
+    assert.deepEqual(tabTarget(map, stop, 2, 2, false), { r: 2, c: 0 });
+});
+
+test('the order agrees with a plain sort on random sheets with merges, hidden lines, read-only cells and groups', () => {
+    let state = 1;
+    const next = below => {
+        state = (state * 48271) % 2147483647;
+        return state % below;
+    };
+    for (let round = 0; round < 3000; round++) {
+        const [rows, cols] = [1 + next(5), 1 + next(6)];
+        const cells = {};
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                cells[`${r},${c}`] = {
+                    ...(next(3) === 0 && { group: 'ab'[next(2)] }),
+                    ...(next(2) === 0 && { order: next(4) - 1 }),
+                    ...(next(5) === 0 && { disabled: true }),
+                    ...(next(6) === 0 && { tabStop: false }),
+                };
+            }
+        }
+
+        const merges = [];
+        const covered = new Set();
+        for (let i = 0; i < 2; i++) {
+            const [top, left] = [next(rows), next(cols)];
+            const [bottom, right] = [Math.min(rows - 1, top + next(3)), Math.min(cols - 1, left + next(3))];
+            const inside = Array.from({ length: (bottom - top + 1) * (right - left + 1) }, (_, x) => `${top + Math.floor(x / (right - left + 1))},${left + x % (right - left + 1)}`);
+            if (inside.length > 1 && !inside.some(x => covered.has(x))) {
+                merges.push(top, left, bottom, right);
+                inside.forEach(x => covered.add(x));
+            }
+        }
+
+        const hiddenRows = Array.from({ length: rows }, (_, r) => r).filter(() => next(6) === 0);
+        const hiddenCols = Array.from({ length: cols }, (_, c) => c).filter(() => next(6) === 0);
+        const map = flowSheet({ rows, cols, cells, merges, hiddenRows, hiddenCols });
+        if (map.isEmpty) {
+            continue;
+        }
+
+        const stops = [];
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const shown = map.visibleCell(r, c);
+                if (map.isHidden(r, c) || map.isCovered(r, c)) {
+                    continue;
+                }
+
+                const { group = null, order = Infinity, disabled = false, tabStop = true } = cells[`${r},${c}`];
+                stops.push({ r, c, shown, group, order, disabled, open: tabStop });
+            }
+        }
+
+        const number = (a, b) => a === b ? 0 : a < b ? -1 : 1;
+        const byRow = (a, b) => number(a.shown.r, b.shown.r) || number(a.order, b.order) || number(a.shown.c, b.shown.c);
+        const inGroup = down => (a, b) => number(a.order, b.order) || (down ? number(a.shown.c, b.shown.c) || number(a.shown.r, b.shown.r) : number(a.shown.r, b.shown.r) || number(a.shown.c, b.shown.c));
+        for (const skipReadOnly of ['enterTab', 'none']) {
+            for (const back of [false, true]) {
+                for (const down of [false, true]) {
+                    const opts = { ...FLOW, skipReadOnly, enterDirection: down ? 'down' : 'right' };
+                    for (const cell of stops) {
+                        if (cell.group === null && (down || !map.ordersRows)) {
+                            continue;
+                        }
+
+                        const sort = cell.group === null ? byRow : inGroup(down);
+                        const others = stops.filter(x => x.group === cell.group && x.open && (skipReadOnly === 'none' || !x.disabled) && x !== cell).sort(sort);
+                        const after = back ? others.filter(x => sort(x, cell) < 0).at(-1) : others.find(x => sort(x, cell) > 0);
+                        const expected = after ?? (cell.group === null ? undefined : back ? others.at(-1) : others[0]);
+                        const actual = enterTarget(map, opts, cell.r, cell.c, back);
+                        assert.deepEqual(actual, expected ? { r: expected.r, c: expected.c } : null, `round ${round} ${cell.r},${cell.c} back ${back} down ${down}`);
+                    }
+                }
+            }
+        }
+    }
 });
 
 test('from a cell without a move group, moves pass over grouped cells as before', () => {

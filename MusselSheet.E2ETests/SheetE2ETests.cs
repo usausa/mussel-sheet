@@ -1374,12 +1374,12 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B2");
         await Expect(sample.Cell(2, 3)).ToHaveTextAsync("123456");
 
-        await sample.Cell(4, 2).ClickAsync();
+        await sample.Cell(4, 1).ClickAsync();
         await sample.Keyboard.PressAsync("Tab");
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
         await sample.Keyboard.PressAsync("Shift+Tab");
-        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C5");
-        await sample.Keyboard.TypeAsync("1200");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B5");
+        await sample.Keyboard.TypeAsync("Taxi");
         await sample.Keyboard.PressAsync("Enter");
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
 
@@ -1394,6 +1394,76 @@ public sealed class SheetE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.PressAsync("Enter");
         await Expect(sample.Cell(5, 3)).ToHaveTextAsync("Receipt");
         await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A7");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EnterAndTabFollowTheMoveOrderAndGoBackTheSameWay(string mode)
+    {
+        var sample = await OpenAsync("input-assist", mode);
+        string[] path = ["A5", "C5", "B5", "A6", "C6", "B6", "A7"];
+
+        foreach (var key in new[] { "Tab", "Enter" })
+        {
+            await sample.Cell(4, 0).ClickAsync();
+            foreach (var cell in path.Skip(1))
+            {
+                await sample.Keyboard.PressAsync(key);
+                await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {cell}");
+            }
+
+            foreach (var cell in path.Reverse().Skip(1))
+            {
+                await sample.Keyboard.PressAsync($"Shift+{key}");
+                await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {cell}");
+            }
+
+            await sample.Cell(1, 5).ClickAsync();
+            foreach (var (press, cell) in new[] { (key, "F3"), (key, "F2"), ($"Shift+{key}", "F3"), ($"Shift+{key}", "F2") })
+            {
+                await sample.Keyboard.PressAsync(press);
+                await Expect(sample.ActiveCell).ToHaveTextAsync($"Active cell: {cell}");
+            }
+        }
+
+        await sample.Cell(4, 0).ClickAsync();
+        await sample.Keyboard.TypeAsync("1105");
+        await sample.Keyboard.PressAsync("Tab");
+        await sample.Keyboard.TypeAsync("1200");
+        await sample.Keyboard.PressAsync("Tab");
+        await sample.Keyboard.TypeAsync("Taxi");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.Keyboard.TypeAsync("1106");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(4, 0)).ToHaveTextAsync($"11/5/{DateTime.Now.Year}");
+        await Expect(sample.Cell(4, 2)).ToHaveTextAsync("1,200");
+        await Expect(sample.Cell(4, 1)).ToHaveTextAsync("Taxi");
+        await Expect(sample.Cell(5, 0)).ToHaveTextAsync($"11/6/{DateTime.Now.Year}");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: C6");
+    }
+
+    [Fact]
+    public async Task ACompositionStartedRightAfterEnterStaysInTheNextCellOfTheMoveOrder()
+    {
+        var sample = await OpenAsync("input-assist", "server");
+        var sink = sample.Page.Locator(".mussel-sheet-sink");
+        var cdp = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+
+        await sample.Cell(4, 2).ClickAsync();
+        await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "１２", ["selectionStart"] = 2, ["selectionEnd"] = 2 });
+        await cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "１２" });
+        await sample.Page.WaitForTimeoutAsync(200);
+        await sample.Keyboard.PressAsync("Enter");
+        await cdp.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "にほん", ["selectionStart"] = 3, ["selectionEnd"] = 3 });
+        await Expect(sample.Cell(4, 2)).ToHaveTextAsync("12");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: B5");
+        await Expect(sink).ToHaveValueAsync("にほん");
+
+        await cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "日本" });
+        await sample.Page.WaitForTimeoutAsync(200);
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Cell(4, 1)).ToHaveTextAsync("日本");
+        await Expect(sample.ActiveCell).ToHaveTextAsync("Active cell: A6");
     }
 
     [Theory]

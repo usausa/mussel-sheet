@@ -149,6 +149,7 @@ public sealed partial class Sheet
     internal void TakeColumns(int index, int count, IReadOnlyList<SettingsRule> rules, IReadOnlyList<CellRange> mergedRanges, Dictionary<SheetRow, CellData?[]> removed)
     {
         var columns = columnList.GetRange(index, count);
+        columns.ForEach(static x => x.WasRemoved = true);
         columnList.RemoveRange(index, count);
         foreach (var row in rowList)
         {

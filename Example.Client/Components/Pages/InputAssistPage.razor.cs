@@ -61,11 +61,20 @@ public sealed partial class InputAssistPage
                 c.InputMessage = "6 digits, then on to the next cell";
             });
 
-            // Enter and Tab cycle inside the approval fields
+            // Enter and Tab cycle inside the approval fields, from the date
             sheet.Range("F2:F3").Configure(static c => c.MoveGroup = "approval");
-            sheet.Range("F3").Configure(static c => c.Kind = CellKind.Date);
+            sheet.Range("F3").Configure(static c =>
+            {
+                c.Kind = CellKind.Date;
+                c.MoveOrder = 1;
+            });
 
-            sheet.Range("A5:A7").Configure(static c => c.Kind = CellKind.Date);
+            // Each detail row goes date, amount, description
+            sheet.Range("A5:A7").Configure(static c =>
+            {
+                c.Kind = CellKind.Date;
+                c.MoveOrder = 1;
+            });
             sheet.Range("B5:B7").Configure(static c =>
             {
                 c.Kind = CellKind.AutoComplete;
@@ -76,6 +85,7 @@ public sealed partial class InputAssistPage
             sheet.Range("C5:C7").Configure(static c =>
             {
                 c.Kind = CellKind.Number;
+                c.MoveOrder = 2;
                 c.Format = "N0";
                 c.Minimum = 0;
                 c.Maximum = 100000000;

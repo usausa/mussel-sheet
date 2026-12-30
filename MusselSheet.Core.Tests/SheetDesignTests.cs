@@ -430,6 +430,7 @@ public sealed class SheetDesignTests
             c.Pattern = "^[^<>]+$";
             c.InputMessage = "品名";
             c.MoveGroup = "明細";
+            c.MoveOrder = 0;
         });
         sheet.Range("D3:D5").Configure(c =>
         {

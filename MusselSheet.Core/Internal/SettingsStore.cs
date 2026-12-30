@@ -191,6 +191,8 @@ internal sealed class SettingsBuilder
 
     private string? moveGroup;
 
+    private int? moveOrder;
+
     private bool tabStop = true;
 
     private bool autoAdvance;
@@ -281,6 +283,7 @@ internal sealed class SettingsBuilder
         Format = format,
         WrapText = multiline,
         MoveGroup = String.IsNullOrEmpty(moveGroup) ? null : moveGroup,
+        MoveOrder = moveOrder,
         TabStop = tabStop,
         AutoAdvanceEnabled = autoAdvance,
         Required = required,
@@ -314,6 +317,7 @@ internal sealed class SettingsBuilder
         format = settings.Format ?? format;
         multiline = settings.WrapText ?? multiline;
         moveGroup = settings.MoveGroup ?? moveGroup;
+        moveOrder = settings.MoveOrder ?? moveOrder;
         tabStop = settings.TabStop ?? tabStop;
         autoAdvance = settings.AutoAdvanceEnabled ?? autoAdvance;
         inputHint = settings.ImeMode ?? inputHint;

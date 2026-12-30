@@ -228,6 +228,7 @@ The first input cell that shows is active after loading, or the first cell that 
 - `SkipReadOnlyMode`: `EnterAndTab` makes Enter and Tab skip input-disabled cells, `All` also arrows, `None` neither. Home, End, PageUp, PageDown, Ctrl+arrows and clicks can stop on any cell.
 - `Right`, `EnterAndTab` and `NextRow` together walk the input cells row by row and pass over rows without any.
 - `TabReturnEnabled`: after Tab moved right in a row, Enter with `Down` goes below the column where the Tabs started. Shift+Tab, a Tab to another row and any other move end this.
+- `MoveOrder` changes the order in which Enter and Tab go through a row or a move group (below).
 - `TabStop = false`: Enter and Tab pass over the cell, with Shift too, in a selected range, in a move group, by the normal rules and by auto-advance. Arrows and clicks stop there, and it can be edited.
 - A merge moves as one cell. A move into it stops at the top left cell, and a move out of it starts at its far edge. Covered cells are never stops.
 
@@ -239,6 +240,14 @@ The first input cell that shows is active after loading, or the first cell that 
 - `NextGroup`: to the first cell of the next group, in the order of the top left cells of the groups, row first. After the last group, the normal rules go on outside the groups, with `RowEndMode` and `LastRowEnterMode`. From a cell without a group, a move that meets a group enters it at its first cell, or at its last cell going backward. When the cell after the last group goes backward, it enters the last cell of the last group, and the cell before the first group enters the first cell of the first group, so the way back is the way forward reversed.
 
 Arrows and the mouse ignore groups.
+
+**Move order.** `MoveOrder` is a number for the order of Enter and Tab. Smaller numbers come first, equal ones keep the order of the sheet, and cells without a number come after those with one. Shift goes the same path backward.
+
+- In a move group the numbers order the whole group, by Tab and by Enter with `Down` or `Right`.
+- Outside the groups they order the cells of one row. Tab, auto-advance and Enter with `Right` go through a row in that order, and by `RowEndMode` on to the first cell of the next row in its order. Enter with `Down` stays in its column.
+- With `NextGroup`, a group is entered at the first cell in its order and left from the last. Where the way outside the groups meets a group does not change, and the number of a grouped cell does not count outside its group.
+- A merge has the number of its top left cell. A selected range, arrows and the mouse ignore the numbers.
+- Rows the user or the app inserts take the number with the other settings of the row, so the rows of a detail go in the same order. To choose the way by a value, the app switches `ReadOnly`, and Enter and Tab pass over the cell.
 
 **Auto-advance.** In a `Text`, `Mask`, `AutoComplete` or `Number` cell with `AutoAdvanceEnabled`, typing in input that reaches exactly a limit commits and moves like Tab: `MaxLength` (digits for `Number`), `MaxByteLength` or a filled `Mask`, counted as the rules count them. A `Corrector` cell counts the typed text.
 
@@ -402,9 +411,9 @@ Each view has its own history, up to `UndoLimit`. A new `Sheet` clears it, and s
 - A value step restores the value, `InputText` and error mark, and selects the cell, or for a range operation the whole operated range. It raises `CellCommitted` with `Undo` or `Redo`, runs no rules and raises no `CellCommitting`. It runs inside `BeginUpdate`, as range operations do (Commit and validation).
 - A structure step brings back the same rows and columns with values, error marks, sizes, settings and merges, and restores the selection. It raises no `RowsInserting` or similar events. A bound cell shows the current value of its property, except that one with an error mark keeps its value and mark when the property has not changed meanwhile.
 - A size step restores the sizes, and a hide or unhide step what was hidden, and the selection stays.
-- Steps follow their rows and columns through the app's inserts and deletes. A cell that is gone or covered by a merge is skipped. A returning row puts its values back into their columns: a column inserted meanwhile stays empty, and the value of a deleted column does not return.
-- Rules the app appended after a structure step stay. The rules a step remembers follow the rows and columns the app inserts and deletes later, rows a detail adds with `inheritSettings: false` included, so returning rows get their own settings back. A step that cannot follow such a change, because the row or column it goes back next to is out of the sheet then or the new rows take their settings from its rows, forgets them, and returning rows inherit from an adjacent row. The merges a step remembers follow the same way; a step that cannot follow puts back none of its merges, so no merge lands on other cells. Merges the app adds or removes after the step stay that way, and the step puts back only its own merges that overlap no other merge.
-- A structure step does nothing if the app removed its rows or the row above them, inserted rows between them, merged cells across the place they go back to, or a row it would remove shows an element of a read-only list.
+- Steps follow their rows and columns through the app's inserts and deletes. A returning row or column goes back to its place also when the ones around it are gone, and above rows the app inserted right there. A cell that is gone or covered by a merge is skipped. A returning row puts its values back into their columns: a column inserted meanwhile stays empty, and the value of a deleted column does not return.
+- Rules the app appended after a structure step stay. The rules a step remembers follow the rows and columns the app inserts and deletes later, rows a detail adds with `inheritSettings: false` included, so returning rows get their own settings back. When new rows take their settings from the rows of a step, that step and the steps behind it forget them, and returning rows inherit from an adjacent row. The merges a step remembers always follow. Merges the app adds or removes after the step stay that way, and the step puts back only its own merges that overlap no other merge.
+- A structure step does nothing if the app removed its rows, inserted rows between them, merged cells across the place they go back to, or a row it would remove shows an element of a read-only list.
 
 ## 🔽 Popups
 
