@@ -243,7 +243,7 @@ public sealed class StructureUndoModelTests : BunitContext
 
         public Line[] Lines { get; } = lines;
 
-        public List<Part> Parts { get; set; } = [new Part(lines, inserted)];
+        public List<Part> Parts { get; set; } = [new(lines, inserted)];
     }
 
     private sealed class Part(Line[] lines, bool present)
