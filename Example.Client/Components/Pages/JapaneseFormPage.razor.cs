@@ -138,7 +138,7 @@ public sealed partial class JapaneseFormPage
             {
                 c.Kind = CellKind.AutoComplete;
                 c.Items = ItemNames;
-                c.InputMessage = "候補と頭が合うと残りを補います";
+                c.InputMessage = "先頭が一致する候補を補完します";
             });
             sheet.Range("D9:E13").Configure(static c =>
             {

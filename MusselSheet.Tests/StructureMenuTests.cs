@@ -2,6 +2,8 @@ namespace MusselSheet;
 
 using System.Collections.ObjectModel;
 
+using MusselSheet.Internal;
+
 public sealed class StructureMenuTests : BunitContext
 {
     public StructureMenuTests()
@@ -418,6 +420,381 @@ public sealed class StructureMenuTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoTakesAwayTheInsertedLinesAroundTheOneTheAppPutBetweenThem(bool columns)
+    {
+        var sheet = NumberedLines(5, columns);
+        var cut = RenderSheet(sheet);
+        await Change(cut, columns ? "insertColumnsRight" : "insertRowsBelow", LinesFrom(0, 2, columns), 0, 0);
+        await cut.InvokeAsync(() => SetValues(3, "a", "b", "c"));
+        await cut.InvokeAsync(() => AppInsert(4));
+        await cut.InvokeAsync(() => SetValues(4, "x"));
+        await cut.InvokeAsync(() => AppInsert(0));
+
+        var undone = await Undo(cut, false);
+
+        object?[] without = [null, 0, 1, 2, "x", 3, 4];
+        Assert.Equal(without, ValuesOf(sheet, columns));
+        Assert.Equal(Expected(1, 3), undone);
+        Assert.False(cut.Instance.CanUndo);
+
+        var redone = await Undo(cut, true);
+
+        object?[] with = [null, 0, 1, 2, "a", "x", "b", "c", 3, 4];
+        Assert.Equal(with, ValuesOf(sheet, columns));
+        Assert.Equal(Expected(4, 7), redone);
+        Assert.False(cut.Instance.CanRedo);
+
+        await cut.InvokeAsync(() => AppInsert(7));
+
+        Assert.Equal(Expected(1, 3), await Undo(cut, false));
+        object?[] withoutBoth = [null, 0, 1, 2, "x", null, 3, 4];
+        Assert.Equal(withoutBoth, ValuesOf(sheet, columns));
+        Assert.False(cut.Instance.CanUndo);
+
+        await Undo(cut, true);
+
+        object?[] withBoth = [null, 0, 1, 2, "a", "x", "b", null, "c", 3, 4];
+        Assert.Equal(withBoth, ValuesOf(sheet, columns));
+        Assert.False(cut.Instance.CanRedo);
+
+        void AppInsert(int index)
+        {
+            if (columns)
+            {
+                sheet.InsertColumns(index, 1);
+            }
+            else
+            {
+                sheet.InsertRows(index, 1);
+            }
+        }
+
+        void SetValues(int first, params string[] values)
+        {
+            for (var i = 0; i < values.Length; i++)
+            {
+                sheet.SetValue(columns ? 0 : first + i, columns ? first + i : 0, values[i]);
+            }
+        }
+
+        int[] Expected(int first, int last) => columns ? [0, first, 0, last] : [first, 0, last, 0];
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AStepSelectsTheSameCellsAfterTheAppInsertsAcrossItsLines(bool columns, bool deletes)
+    {
+        var sheet = new Sheet(6, 6);
+        var cut = RenderSheet(sheet);
+        var action = (columns, deletes) switch
+        {
+            (false, false) => "insertRowsAbove",
+            (false, true) => "deleteRows",
+            (true, false) => "insertColumnsLeft",
+            (true, true) => "deleteColumns"
+        };
+        await Change(cut, action, new CellRange(1, 1, 2, 2), 1, 1);
+        await cut.InvokeAsync(() => AppInsert(0));
+
+        Assert.Equal(Expected(2, 3), await Undo(cut, false));
+
+        await cut.InvokeAsync(() => AppInsert(3));
+
+        Assert.Equal(Expected(2, 4), await Undo(cut, true));
+        Assert.Equal(Expected(2, 4), await Undo(cut, false));
+
+        void AppInsert(int index)
+        {
+            if (columns)
+            {
+                sheet.InsertRows(index, 1);
+            }
+            else
+            {
+                sheet.InsertColumns(index, 1);
+            }
+        }
+
+        int[] Expected(int first, int last) => columns ? [first, 1, last, 2] : [1, first, 2, last];
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStepSelectsTheSamePlaceWhenTheAppDeletedAnEndOfItsCellsAcrossItsLines(bool columns)
+    {
+        var sheet = new Sheet(6, 6);
+        var cut = RenderSheet(sheet);
+        await Change(cut, columns ? "insertColumnsLeft" : "insertRowsAbove", new CellRange(2, 2, 5, 5), 2, 2);
+        await cut.InvokeAsync(() =>
+        {
+            if (columns)
+            {
+                sheet.InsertRows(0, 1);
+                sheet.DeleteRows(6, 1);
+            }
+            else
+            {
+                sheet.InsertColumns(0, 1);
+                sheet.DeleteColumns(6, 1);
+            }
+        });
+
+        int[] expected = [2, 2, 5, 5];
+        Assert.Equal(expected, await Undo(cut, false));
+    }
+
+    [Fact]
+    public async Task TheLinesOfASplitStepSelectTheSameCellsAcrossThem()
+    {
+        var sheet = NumberedRows(5, 4);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsBelow", new CellRange(0, 1, 1, 2), 0, 1);
+        await cut.InvokeAsync(() => sheet.InsertRows(3, 1));
+        await cut.InvokeAsync(() => sheet.InsertColumns(1, 1));
+
+        int[] before = [0, 2, 1, 3];
+        int[] after = [2, 2, 4, 3];
+        Assert.Equal(before, await Undo(cut, false));
+        Assert.Equal(after, await Undo(cut, true));
+    }
+
+    [Fact]
+    public async Task RedoingADeleteThatTheAppSplitSelectsThePlaceOfItsRows()
+    {
+        var sheet = NumberedRows(6);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "deleteRows", new CellRange(1, 0, 3, 0), 1, 0);
+        await Undo(cut, false);
+        await cut.InvokeAsync(() => sheet.InsertRows(2, 1));
+        await cut.InvokeAsync(() => sheet.InsertRows(0, 1));
+
+        int[] expected = [2, 0, 4, 0];
+        Assert.Equal(expected, await Undo(cut, true));
+    }
+
+    [Fact]
+    public async Task RedoOfASplitInsertSelectsItsPlaceWhenOnlySomeOfItsRowsComeBack()
+    {
+        var sheet = NumberedRows(5, 2);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsBelow", new CellRange(0, 0, 2, 0), 0, 0);
+        await cut.InvokeAsync(() => sheet.InsertRows(4, 1));
+        await cut.InvokeAsync(() => sheet.InsertRows(0, 1));
+        await Undo(cut, false);
+        await cut.InvokeAsync(() => sheet.Range("B4:B5").Merge());
+
+        int[] expected = [3, 0, 6, 0];
+        Assert.Equal(expected, await Undo(cut, true));
+        Assert.Equal(9, sheet.RowCount);
+    }
+
+    [Theory]
+    [InlineData(false, 8)]
+    [InlineData(true, 7)]
+    public async Task ASplitInsertGoesByItsRunsOfRowsAfterItWasUndoneOnce(bool undoes, int rows)
+    {
+        var sheet = NumberedRows(5, 2);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsBelow", new CellRange(0, 0, 2, 0), 0, 0);
+        var (first, second) = (sheet.Rows[3], sheet.Rows[4]);
+        await cut.InvokeAsync(() => sheet.InsertRows(4, 1));
+        if (undoes)
+        {
+            await Undo(cut, false);
+            await Undo(cut, true);
+        }
+
+        await cut.InvokeAsync(() => sheet.DeleteRows(6, 1));
+        await Undo(cut, false);
+
+        Assert.Equal(rows, sheet.RowCount);
+        Assert.Equal(!undoes, sheet.Contains(first));
+        Assert.True(sheet.Contains(second));
+        await Undo(cut, true);
+        Assert.Equal(8, sheet.RowCount);
+        Assert.True(sheet.Contains(first));
+    }
+
+    [Fact]
+    public async Task UndoingAnInsertSelectsTheRowsOfTheSelectionAfterTheAppInsertsBetweenThem()
+    {
+        var sheet = NumberedRows(5, 2);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsBelow", new CellRange(1, 0, 2, 1), 1, 0);
+        await cut.InvokeAsync(() => sheet.InsertRows(2, 1));
+
+        int[] before = [1, 0, 3, 1];
+        int[] after = [4, 0, 5, 1];
+        Assert.Equal(before, await Undo(cut, false));
+        Assert.Equal(after, await Undo(cut, true));
+    }
+
+    [Theory]
+    [InlineData("insertRowsAbove", 0, null)]
+    [InlineData("insertColumnsLeft", 0, null)]
+    [InlineData("insertRowsAbove", 1, new[] { 1, 0, 1, 0 })]
+    [InlineData("insertColumnsLeft", 1, new[] { 0, 1, 0, 1 })]
+    public async Task AnInsertRunsWhenAHandlerDeletesTheLinesOfTheSelectionAcrossIt(string action, int left, int[]? selected)
+    {
+        var sheet = new Sheet(3, 3);
+        var cut = Render<MusselSheetView>(p => p
+            .Add(x => x.Sheet, sheet)
+            .Add(x => x.AllowInsertRows, true)
+            .Add(x => x.AllowInsertColumns, true)
+            .Add(x => x.RowsInserting, e => e.Sheet.DeleteColumns(left, 3 - left))
+            .Add(x => x.ColumnsInserting, e => e.Sheet.DeleteRows(left, 3 - left)));
+
+        await Change(cut, action, new CellRange(1, 1, 1, 1), 1, 1);
+        Assert.Equal(4, Math.Max(sheet.RowCount, sheet.ColumnCount));
+
+        Assert.Equal(selected, await Undo(cut, false));
+        Assert.Equal(3, Math.Max(sheet.RowCount, sheet.ColumnCount));
+    }
+
+    [Fact]
+    public async Task UndoOfRowsTheAppSplitKeepsTheSettingsInPlaceAfterAStepWithoutEffect()
+    {
+        var sheet = NumberedRows(6);
+        sheet.Range("A4").Configure(static c => c.MaxLength = 5);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsBelow", new CellRange(2, 0, 3, 0), 2, 0);
+        await Change(cut, "deleteRows", new CellRange(1, 0, 1, 0), 1, 0);
+        await cut.InvokeAsync(() => sheet.InsertRows(4, 1, inheritSettings: false));
+        await cut.InvokeAsync(() => sheet.Range("A1:A2").Merge());
+        await Undo(cut, false);
+        var seen = new List<string>();
+        sheet.Changed += (_, _) => seen.Add(Limits());
+
+        await Undo(cut, false);
+        await Undo(cut, true);
+
+        string[] expected = ["--55---", "--5---", "--55---", "--55-5--"];
+        Assert.Equal(expected, seen);
+
+        string Limits() => String.Concat(sheet.Rows.Select(x => sheet.GetSettings(x.Index, 0).MaxLength is { } limit ? $"{limit}" : "-"));
+    }
+
+    [Fact]
+    public async Task RowsTheAppSplitComeBackAsNeighborsOfTheRowsBelowThem()
+    {
+        var sheet = NumberedRows(4);
+        sheet.Range("A3").Configure(static c => c.MaxLength = 5);
+        var cut = RenderSheet(sheet);
+        await Change(cut, "insertRowsAbove", new CellRange(2, 0, 3, 0), 2, 0);
+        await cut.InvokeAsync(() => sheet.InsertRows(3, 1));
+        await Undo(cut, false);
+        var sources = new List<int?>();
+        sheet.Changed += (_, e) => sources.Add(e.InheritedFrom);
+
+        await Undo(cut, true);
+
+        int?[] below = [3, 5];
+        int?[] expected = [null, null, 5, 5, 5, 5, null];
+        Assert.Equal(below, sources);
+        Assert.Equal(expected, sheet.Rows.Select(x => sheet.GetSettings(x.Index, 0).MaxLength));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RedoTakesAwayTheDeletedLinesAroundTheOneTheAppPutBetweenThem(bool columns)
+    {
+        var sheet = NumberedLines(5, columns);
+        var cut = RenderSheet(sheet);
+        await Change(cut, columns ? "deleteColumns" : "deleteRows", LinesFrom(1, 3, columns), 0, 0);
+        await Undo(cut, false);
+        await cut.InvokeAsync(() =>
+        {
+            if (columns)
+            {
+                sheet.InsertColumns(3, 1);
+                sheet.InsertColumns(2, 1);
+            }
+            else
+            {
+                sheet.InsertRows(3, 1);
+                sheet.InsertRows(2, 1);
+            }
+        });
+
+        var redone = await Undo(cut, true);
+
+        object?[] without = [0, null, null, 4];
+        int[] taken = columns ? [0, 1, 0, 3] : [1, 0, 3, 0];
+        Assert.Equal(without, ValuesOf(sheet, columns));
+        Assert.Equal(taken, redone);
+        Assert.False(cut.Instance.CanRedo);
+
+        var undone = await Undo(cut, false);
+
+        object?[] with = [0, 1, null, 2, null, 3, 4];
+        int[] put = columns ? [0, 1, 0, 5] : [1, 0, 5, 0];
+        Assert.Equal(with, ValuesOf(sheet, columns));
+        Assert.Equal(put, undone);
+        Assert.False(cut.Instance.CanUndo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoLeavesTheInsertedLinesAroundTheOneTheAppPutBetweenThemWhenNoOtherLineShows(bool columns)
+    {
+        var sheet = NumberedLines(4, columns);
+        var cut = RenderSheet(sheet);
+        await Change(cut, columns ? "insertColumnsRight" : "insertRowsBelow", LinesFrom(0, 1, columns), 0, 0);
+        await cut.InvokeAsync(() =>
+        {
+            if (columns)
+            {
+                sheet.InsertColumns(3, 1);
+            }
+            else
+            {
+                sheet.InsertRows(3, 1);
+            }
+
+            foreach (var index in (int[])[0, 1, 3, 5, 6])
+            {
+                ISizedLine line = columns ? sheet.Columns[index] : sheet.Rows[index];
+                line.Hidden = true;
+            }
+        });
+
+        Assert.Null(await Undo(cut, false));
+        Assert.Equal(7, columns ? sheet.ColumnCount : sheet.RowCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoLeavesTheInsertedLinesWhenTheAppRemovedOneOfThem(bool columns)
+    {
+        var sheet = NumberedLines(4, columns);
+        var cut = RenderSheet(sheet);
+        await Change(cut, columns ? "insertColumnsRight" : "insertRowsBelow", LinesFrom(0, 2, columns), 0, 0);
+        await cut.InvokeAsync(() =>
+        {
+            if (columns)
+            {
+                sheet.DeleteColumns(4, 1);
+            }
+            else
+            {
+                sheet.DeleteRows(4, 1);
+            }
+        });
+
+        Assert.Null(await Undo(cut, false));
+        Assert.Equal(6, columns ? sheet.ColumnCount : sheet.RowCount);
+    }
+
     [Fact]
     public async Task RedoFollowsTheSheetAfterTheAppPutARowBetweenTheInsertedRowsAndTookItOut()
     {
@@ -610,7 +987,10 @@ public sealed class StructureMenuTests : BunitContext
         await cut.InvokeAsync(() => sheet.SetValue(6, 0, "a"));
         await Undo(cut, false);
         await cut.InvokeAsync(() => sheet.InsertRows(3, 1));
+        await cut.InvokeAsync(() => HideOthers(true));
         await Undo(cut, false);
+        Assert.Equal(8, sheet.RowCount);
+        await cut.InvokeAsync(() => HideOthers(false));
         await cut.InvokeAsync(() => sheet.InsertRows(sheet.RowCount, 1));
         await cut.InvokeAsync(() => sheet.DeleteRows(3, 1));
         await Undo(cut, true);
@@ -618,6 +998,14 @@ public sealed class StructureMenuTests : BunitContext
 
         object?[] expected = [0, 1, null, null, 2, 3, "a", 4, null];
         Assert.Equal(expected, sheet.Rows.Select(x => sheet.GetValue(x.Index, 0)));
+
+        void HideOthers(bool hidden)
+        {
+            foreach (var row in sheet.Rows.Where(static x => x.Index is not (2 or 4)))
+            {
+                row.Hidden = hidden;
+            }
+        }
     }
 
     [Fact]
@@ -655,7 +1043,7 @@ public sealed class StructureMenuTests : BunitContext
     }
 
     [Fact]
-    public async Task TheMergeOfARowComesBackAfterTheAppPutARowBetweenTheRowsOfALaterStep()
+    public async Task TheMergeOfARowComesBackAfterTheRowsOfALaterStepLeaveAroundARowOfTheApp()
     {
         var sheet = new Sheet(6, 2);
         sheet.Range("A5:B5").Merge();
@@ -665,11 +1053,11 @@ public sealed class StructureMenuTests : BunitContext
 
         await cut.InvokeAsync(() => sheet.InsertRows(2, 1));
         await Undo(cut, false);
-        Assert.Equal(8, sheet.RowCount);
+        Assert.Equal(6, sheet.RowCount);
         await Undo(cut, false);
 
-        CellRange[] expected = [new(7, 0, 7, 1)];
-        Assert.Equal(9, sheet.RowCount);
+        CellRange[] expected = [new(5, 0, 5, 1)];
+        Assert.Equal(7, sheet.RowCount);
         Assert.Equal(expected, sheet.MergeAreas);
     }
 
@@ -1057,6 +1445,23 @@ public sealed class StructureMenuTests : BunitContext
 
     private static Task<int[]?> Change(IRenderedComponent<MusselSheetView> cut, string action, CellRange selection, int row, int column) =>
         cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync(action, selection.Top, selection.Left, selection.Bottom, selection.Right, row, column));
+
+    private static Sheet NumberedLines(int count, bool columns)
+    {
+        var sheet = columns ? new Sheet(1, count) : new Sheet(count, 1);
+        for (var i = 0; i < count; i++)
+        {
+            sheet.SetValue(columns ? 0 : i, columns ? i : 0, i);
+        }
+
+        return sheet;
+    }
+
+    private static CellRange LinesFrom(int first, int last, bool columns) =>
+        columns ? new CellRange(0, first, 0, last) : new CellRange(first, 0, last, 0);
+
+    private static IEnumerable<object?> ValuesOf(Sheet sheet, bool columns) =>
+        columns ? sheet.Columns.Select(x => sheet.GetValue(0, x.Index)) : sheet.Rows.Select(x => sheet.GetValue(x.Index, 0));
 
     private static Sheet NumberedRows(int count, int columnCount = 1)
     {

@@ -565,6 +565,25 @@ public sealed class ObjectBindingEdgeTests : BunitContext
     }
 
     [Fact]
+    public async Task UndoingAnInsertThatTheAppSplitKeepsAllItsRowsWhenAnElementOfAReadOnlyListFilledOne()
+    {
+        var inner = new ObservableCollection<Line> { new() { Name = "a" }, new() { Name = "b" }, new() { Name = "c" } };
+        var target = new ReadOnlyListTarget(inner);
+        var sheet = new Sheet(5, 1);
+        using var binding = sheet.Bind(target).Rows("A1:A3", static x => x.Lines, static x => x.Column("A", static y => y.Name));
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.AllowInsertRows, true));
+        await cut.InvokeAsync(() => cut.Instance.ChangeStructureAsync("insertRowsBelow", 1, 0, 2, 0, 1, 0));
+        await cut.InvokeAsync(() => sheet.InsertRows(4, 1));
+        inner.Add(new Line { Name = "x" });
+
+        var undone = await cut.InvokeAsync(() => cut.Instance.UndoFromScriptAsync(false));
+
+        Assert.Null(undone);
+        Assert.Equal(8, sheet.RowCount);
+        Assert.Equal("x", sheet.GetValue(3, 0));
+    }
+
+    [Fact]
     public async Task RedoingADeleteKeepsTheRowThatAnElementOfAReadOnlyListFilled()
     {
         var inner = new ObservableCollection<Line> { new() { Name = "a" }, new() { Name = "b" }, new() { Name = "c" } };

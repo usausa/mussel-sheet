@@ -22,8 +22,10 @@ public sealed partial class MusselSheetView
 
         // Undo returns to the cell where Enter was pressed; redo goes back to the added row
         var index = anchor.Index + 1;
-        var entry = new RowsEdited(true, Sheet.CreateRows(1, anchor.Height), index, false, CellRange.Cell(anchor.Index, cellColumn.Index), CellRange.Cell(index, cellColumn.Index));
-        Perform(entry);
+        var rows = Sheet.CreateRows(1, anchor.Height);
+        var before = StepAreaOf(CellRange.Cell(anchor.Index, cellColumn.Index));
+        var after = StepAreaOf(CellRange.Cell(index, cellColumn.Index), (rows[0], rows[0]));
+        Perform(new RowsEdited(true, rows, index, false, before, after));
         await SyncMapAsync().ConfigureAwait(true);
         return true;
     }
@@ -60,7 +62,7 @@ public sealed partial class MusselSheetView
 
     private async Task<(CellRange Range, CellAddress Active)?> InsertRowsAsync(CellRange selection, CellAddress active, bool below) =>
         await InsertRowsAsync(selection, null, selection.Bottom - selection.Top + 1, below).ConfigureAwait(true) is { } entry
-            ? (entry.After, new CellAddress(entry.Index, entry.After.Left + active.Column - selection.Left))
+            ? (entry.After.Range, new CellAddress(entry.Index, entry.After.Range.Left + active.Column - selection.Left))
             : null;
 
     private async Task<RowsEdited?> InsertRowsAsync(CellRange selection, SheetColumn[]? pasteColumns, int count, bool below)
@@ -69,16 +71,17 @@ public sealed partial class MusselSheetView
         var anchor = rows[below ? ^1 : 0];
         var inserting = new SheetRowsInsertingEventArgs(Sheet, below ? anchor.Index + 1 : anchor.Index, count);
         await HandleAsync(RowsInserting, inserting).ConfigureAwait(true);
-        var before = Relocate(rows, columns, selection);
-        var across = pasteColumns is null ? (before.Left, before.Right) : Span(pasteColumns);
+        var selected = Relocate(rows, columns, selection);
+        var across = pasteColumns is null ? (selected.Left, selected.Right) : Span(pasteColumns);
         if (inserting.Cancel || !Sheet.Contains(anchor) || (across is not { } span))
         {
             return null;
         }
 
         var index = below ? anchor.Index + 1 : anchor.Index;
-        var after = new CellRange(index, span.First, index + count - 1, span.Last);
-        var entry = new RowsEdited(true, Sheet.CreateRows(count, anchor.Height), index, !below, before, after);
+        var added = Sheet.CreateRows(count, anchor.Height);
+        var after = StepAreaOf(new CellRange(index, span.First, index + count - 1, span.Last), (added[0], added[^1]));
+        var entry = new RowsEdited(true, added, index, !below, StepAreaOf(selected), after);
         Perform(entry);
         return entry;
     }
@@ -105,7 +108,8 @@ public sealed partial class MusselSheetView
         }
 
         var moved = Relocate(rows, columns, selection);
-        var entry = new RowsEdited(false, rows, moved.Top, false, moved, moved) { Present = true };
+        var area = StepAreaOf(moved);
+        var entry = new RowsEdited(false, rows, moved.Top, false, area, area) { Present = true };
         Perform(entry);
         return Clipped(selection, active, moved);
     }
@@ -125,7 +129,8 @@ public sealed partial class MusselSheetView
         var index = right ? anchor.Index + 1 : anchor.Index;
         var before = Relocate(rows, columns, selection);
         var after = new CellRange(before.Top, index, before.Bottom, index + count - 1);
-        var entry = new ColumnsEdited(true, Sheet.CreateColumns(count, anchor.Width), index, !right, before, after);
+        var added = Sheet.CreateColumns(count, anchor.Width);
+        var entry = new ColumnsEdited(true, added, index, !right, StepAreaOf(before), StepAreaOf(after, (added[0], added[^1])));
         Perform(entry);
         return (after, new CellAddress(before.Top + active.Row - selection.Top, index));
     }
@@ -147,7 +152,8 @@ public sealed partial class MusselSheetView
         }
 
         var moved = Relocate(rows, columns, selection);
-        var entry = new ColumnsEdited(false, columns, moved.Left, false, moved, moved) { Present = true };
+        var area = StepAreaOf(moved);
+        var entry = new ColumnsEdited(false, columns, moved.Left, false, area, area) { Present = true };
         Perform(entry);
         return Clipped(selection, active, moved);
     }
@@ -191,6 +197,62 @@ public sealed partial class MusselSheetView
         }
     }
 
+    private StructureEdited Divide(StructureEdited entry, bool redo)
+    {
+        if (!entry.Present || (entry.Inserted == redo))
+        {
+            return entry;
+        }
+
+        history.Settle(Sheet.Rules, entry);
+        if (!CanDivide(entry))
+        {
+            return entry;
+        }
+
+        var lines = entry.Lines;
+        var (first, last) = (lines[0].Index, lines[^1].Index);
+        var taken = redo ? entry.After : entry.Before;
+        taken = taken with { Range = Moved(taken.Range, entry.Axis, first - entry.Index) };
+        var put = redo ? entry.Before : entry.After;
+        var range = put.Range;
+        put = put with { Range = entry.Axis == Axis.Row ? new CellRange(first, range.Left, last, range.Right) : new CellRange(range.Top, first, range.Bottom, last) };
+        var (before, after) = redo ? (put, taken) : (taken, put);
+        var (rules, merges) = (entry.RulesWith, entry.MergesWith);
+        var parts = new List<StructureEdited>();
+        for (var end = lines.Count; end > 0;)
+        {
+            var start = end - 1;
+            while ((start > 0) && (lines[start - 1].Index == lines[start].Index - 1))
+            {
+                start--;
+            }
+
+            var index = lines[start].Index;
+            var run = lines.Take(start..end);
+            StructureEdited part = entry.Axis == Axis.Row
+                ? new RowsEdited(entry.Inserted, [.. run.Cast<SheetRow>()], index, entry.InheritFromNext, before, after)
+                : new ColumnsEdited(entry.Inserted, [.. run.Cast<SheetColumn>()], index, entry.InheritFromNext, before, after);
+            var removal = new LineChange(entry.Axis, false, index, end - start);
+            (part.Present, part.RulesWith, part.MergesWith) = (true, rules, merges);
+            rules = start == 0 ? entry.RulesWithout : rules is null ? null : removal.Apply(rules);
+            merges = merges is null ? null : removal.Apply(merges);
+            (part.RulesWithout, part.MergesWithout) = (rules, merges);
+            parts.Add(part);
+            end = start;
+        }
+
+        history.Divide(entry, parts, redo);
+        return parts[0];
+    }
+
+    private bool CanDivide(StructureEdited entry) => entry switch
+    {
+        RowsEdited { Rows: var rows } => (Span(rows) is null) && rows.All(Sheet.Contains) && LeavesVisible(rows) && !rows.Any(Sheet.HoldsReadOnlyItem),
+        ColumnsEdited { Columns: var columns } => (Span(columns) is null) && columns.All(Sheet.Contains) && LeavesVisible(columns),
+        _ => false
+    };
+
     private CellRange? ApplyStructure(StructureEdited entry, bool redo, bool shifts)
     {
         var target = redo ? entry.After : entry.Before;
@@ -226,7 +288,7 @@ public sealed partial class MusselSheetView
     }
 
     // Null if the rows are already in or the app merged cells across their place; otherwise target shifted to where they went
-    private CellRange? PutBack(RowsEdited entry, CellRange target)
+    private CellRange? PutBack(RowsEdited entry, StepArea target)
     {
         if (entry.Present || entry.Rows.Any(Sheet.Contains))
         {
@@ -249,8 +311,8 @@ public sealed partial class MusselSheetView
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
-    // Null if the rows are not in the sheet, the app removed some or inserted rows between them, no other row shows, or one holds an element of a read-only list
-    private CellRange? TakeAway(RowsEdited entry, CellRange target)
+    // Null if the rows are not in the sheet, the app removed some, no other row shows, or one holds an element of a read-only list
+    private CellRange? TakeAway(RowsEdited entry, StepArea target)
     {
         if (!entry.Present || (Span(entry.Rows) is null) || !LeavesVisible(entry.Rows) || entry.Rows.Any(Sheet.HoldsReadOnlyItem))
         {
@@ -269,7 +331,7 @@ public sealed partial class MusselSheetView
         return Shift(target, Axis.Row, index - entry.Index);
     }
 
-    private CellRange? PutBack(ColumnsEdited entry, CellRange target)
+    private CellRange? PutBack(ColumnsEdited entry, StepArea target)
     {
         if (entry.Present || entry.Columns.Any(Sheet.Contains))
         {
@@ -292,7 +354,7 @@ public sealed partial class MusselSheetView
         return Shift(target, Axis.Column, index - entry.Index);
     }
 
-    private CellRange? TakeAway(ColumnsEdited entry, CellRange target)
+    private CellRange? TakeAway(ColumnsEdited entry, StepArea target)
     {
         if (!entry.Present || (Span(entry.Columns) is null) || !LeavesVisible(entry.Columns))
         {
@@ -456,17 +518,27 @@ public sealed partial class MusselSheetView
         return true;
     }
 
-    private CellRange? Shift(CellRange range, Axis axis, int delta)
+    private CellRange? Shift(StepArea area, Axis axis, int delta)
     {
         if ((Sheet.RowCount == 0) || (Sheet.ColumnCount == 0))
         {
             return null;
         }
 
-        return ClipToSheet(axis == Axis.Row
-            ? new CellRange(range.Top + delta, range.Left, range.Bottom + delta, range.Right)
-            : new CellRange(range.Top, range.Left + delta, range.Bottom, range.Right + delta));
+        var range = Moved(area.Range, axis, delta);
+        if (area.Corners is { } corners)
+        {
+            var (top, bottom) = Sheet.Contains(corners.Top) && Sheet.Contains(corners.Bottom) ? (corners.Top.Index, corners.Bottom.Index) : (range.Top, range.Bottom);
+            var (left, right) = Sheet.Contains(corners.Left) && Sheet.Contains(corners.Right) ? (corners.Left.Index, corners.Right.Index) : (range.Left, range.Right);
+            range = new CellRange(top, left, bottom, right);
+        }
+
+        return ClipToSheet(range);
     }
+
+    private static CellRange Moved(CellRange range, Axis axis, int delta) => axis == Axis.Row
+        ? new CellRange(range.Top + delta, range.Left, range.Bottom + delta, range.Right)
+        : new CellRange(range.Top, range.Left + delta, range.Bottom, range.Right + delta);
 
     private (CellRange Range, CellAddress Active) Clipped(CellRange selection, CellAddress active, CellRange moved)
     {

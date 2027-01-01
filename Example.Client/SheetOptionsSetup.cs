@@ -7,7 +7,7 @@ public static class SheetOptionsSetup
     {
         options.ReadyKeys["F4"] = SheetCommands.Edit;
 
-        options.Menu.Items.Add(new SheetMenuItem { Name = "log-selection", Text = "Log the selection", Texts = { ["ja"] = "選択範囲を記録に出す" } });
+        options.Menu.Items.Add(new SheetMenuItem { Name = "log-selection", Text = "Log the selection", Texts = { ["ja"] = "選択範囲をログに出力" } });
 
         options.Cultures[string.Empty].Texts = SheetTexts.English with { Required = "This cell is required." };
         options.Cultures["ja"].Texts = JapaneseTexts.Default with { Required = "このセルは必ず入力してください。" };

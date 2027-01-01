@@ -30,6 +30,7 @@ public sealed partial class MusselSheetView
             var entry = redo ? history.TakeRedo() : history.TakeUndo();
             while (entry is not null)
             {
+                entry = entry is StructureEdited taken ? Divide(taken, redo) : entry;
                 var range = entry switch
                 {
                     CellsEdited edited => await ApplyEditAsync(edited, redo).ConfigureAwait(true),
@@ -100,6 +101,19 @@ public sealed partial class MusselSheetView
 
     private EditArea AreaOf(CellRange range) =>
         new(Sheet.Rows[range.Top], Sheet.Columns[range.Left], Sheet.Rows[range.Bottom], Sheet.Columns[range.Right]);
+
+    private StepArea StepAreaOf(CellRange range, (ISizedLine First, ISizedLine Last)? added = null)
+    {
+        if ((Sheet.RowCount == 0) || (Sheet.ColumnCount == 0))
+        {
+            return new StepArea(range, null);
+        }
+
+        var present = ClipToSheet(range);
+        var (top, bottom) = added is (SheetRow first, SheetRow last) ? (first, last) : (Sheet.Rows[present.Top], Sheet.Rows[present.Bottom]);
+        var (left, right) = added is (SheetColumn start, SheetColumn end) ? (start, end) : (Sheet.Columns[present.Left], Sheet.Columns[present.Right]);
+        return new StepArea(range, new EditArea(top, left, bottom, right));
+    }
 
     private bool TryLocate(CellChange change, out int row, out int column)
     {

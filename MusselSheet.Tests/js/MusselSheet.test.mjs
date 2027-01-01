@@ -1095,6 +1095,14 @@ test('with NextGroup, the way back enters the last group from the cell its numbe
     assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 3, c: 0 }, true).slice(0, path.length), [...path].reverse());
 });
 
+test('with NextGroup, a group in a row with numbers is entered after the numbered cells, as a cell without a number', () => {
+    const map = flowSheet({ rows: 2, cols: 4, cells: { '0,0': { order: 1 }, '0,1': { group: 'g', order: 0 }, '0,3': { order: 2 } } });
+    const next = { ...FLOW, groupEnd: 'next' };
+    const path = ['0,0', '0,3', '0,1', '0,2', '1,0'];
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 0, c: 0 }).slice(0, path.length), path);
+    assert.deepEqual(pathOf((r, c, back) => tabTarget(map, next, r, c, back), { r: 1, c: 0 }, true), [...path].reverse());
+});
+
 test('without row wrap, a row without numbers still moves into a merge from the row above', () => {
     const map = flowSheet({ rows: 3, cols: 3, cells: { '2,2': { order: 1 } }, merges: [0, 1, 1, 1] });
     const stop = { ...FLOW, rowEnd: 'stop' };

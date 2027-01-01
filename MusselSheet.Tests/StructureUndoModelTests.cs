@@ -243,7 +243,14 @@ public sealed class StructureUndoModelTests : BunitContext
 
         public Line[] Lines { get; } = lines;
 
-        public bool Present { get; set; } = inserted;
+        public List<Part> Parts { get; set; } = [new Part(lines, inserted)];
+    }
+
+    private sealed class Part(Line[] lines, bool present)
+    {
+        public Line[] Lines { get; } = lines;
+
+        public bool Present { get; set; } = present;
     }
 
     private sealed class ValueStep(Line row, Line column, string? before, string? after) : ModelStep
@@ -366,7 +373,7 @@ public sealed class StructureUndoModelTests : BunitContext
 
         public CellRange? MergeAcrossNext(bool redoing)
         {
-            if (!(redoing ? Redo : Undo).TryPeek(out var next) || (next is not LineStep { Present: false } step))
+            if (!(redoing ? Redo : Undo).TryPeek(out var next) || (next is not LineStep step) || step.Parts.Exists(static x => x.Present))
             {
                 return null;
             }
@@ -445,7 +452,7 @@ public sealed class StructureUndoModelTests : BunitContext
                 return false;
             }
 
-            if (careful && Steps.OfType<LineStep>().Any(x => x.Present && x.Lines.Intersect(lines).Any()) && (index % 3 != 0))
+            if (careful && Steps.OfType<LineStep>().SelectMany(static x => x.Parts).Any(x => x.Present && x.Lines.Intersect(lines).Any()) && (index % 3 != 0))
             {
                 return false;
             }
@@ -491,14 +498,27 @@ public sealed class StructureUndoModelTests : BunitContext
 
             var lines = (LineStep)step;
             var put = lines.Inserted == redoing;
-            if ((lines.Present == put) || !(put ? CanPut(lines) : CanTake(lines)))
+            if (!put)
+            {
+                lines.Parts = [.. lines.Parts.SelectMany(x => Divided(lines.Axis, x))];
+            }
+
+            foreach (var part in put ? lines.Parts : Enumerable.Reverse(lines.Parts))
+            {
+                Replay(lines.Axis, part, put);
+            }
+        }
+
+        private void Replay(Axis axis, Part part, bool put)
+        {
+            if ((part.Present == put) || !(put ? CanPut(axis, part) : CanTake(axis, part)))
             {
                 Ineffective = true;
                 return;
             }
 
-            lines.Present = put;
-            foreach (var line in lines.Lines)
+            part.Present = put;
+            foreach (var line in part.Lines)
             {
                 line.In = put;
             }
@@ -576,18 +596,28 @@ public sealed class StructureUndoModelTests : BunitContext
             Redo.Clear();
         }
 
-        private bool CanTake(LineStep step)
+        private IEnumerable<Part> Divided(Axis axis, Part part)
         {
-            var present = Present(step.Axis);
-            var first = present.IndexOf(step.Lines[0]);
-            return (first >= 0) && (present.Count > step.Lines.Length) && present.Skip(first).Take(step.Lines.Length).SequenceEqual(step.Lines);
+            var present = Present(axis);
+            if (!part.Present || !Array.TrueForAll(part.Lines, present.Contains) || (present.Count == part.Lines.Length))
+            {
+                return [part];
+            }
+
+            return part.Lines
+                .Select((x, i) => (Line: x, Place: present.IndexOf(x) - i))
+                .GroupBy(static x => x.Place, static x => x.Line)
+                .Select(static x => new Part([.. x], true));
         }
 
-        private bool CanPut(LineStep step)
+        private bool CanTake(Axis axis, Part part) =>
+            Array.TrueForAll(part.Lines, static x => x.In) && (Present(axis).Count > part.Lines.Length);
+
+        private bool CanPut(Axis axis, Part part)
         {
-            var all = All(step.Axis);
-            var place = all.Take(all.IndexOf(step.Lines[0])).Count(static x => x.In);
-            return !areas.Exists(x => (RangeOf(x) is not null) && !x.Of(step.Axis).Contains(step.Lines[0]) && IsBetween(step.Axis, x, place, static line => line.In));
+            var all = All(axis);
+            var place = all.Take(all.IndexOf(part.Lines[0])).Count(static x => x.In);
+            return !areas.Exists(x => (RangeOf(x) is not null) && !x.Of(axis).Contains(part.Lines[0]) && IsBetween(axis, x, place, static line => line.In));
         }
 
         private bool IsBetween(Axis axis, Area area, int index, Func<Line, bool> counts)

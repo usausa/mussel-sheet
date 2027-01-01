@@ -92,6 +92,41 @@ internal sealed class EditHistory
     public EditEntry? TakeJoinedRedo(EditEntry taken) =>
         redo.TryPeek(out var next) && ReferenceEquals(next.JoinedTo, taken) ? TakeRedo() : null;
 
+    public void Divide(StructureEdited taken, IReadOnlyList<StructureEdited> parts, bool redoing)
+    {
+        StructureEdited[] order = redoing ? [.. parts] : [.. parts.Reverse()];
+        if (redoing)
+        {
+            undo.RemoveLast();
+        }
+        else
+        {
+            redo.Pop();
+        }
+
+        if (redo.TryPeek(out var next) && ReferenceEquals(next.JoinedTo, taken))
+        {
+            next.JoinedTo = order[^1];
+        }
+
+        order[0].JoinedTo = taken.JoinedTo;
+        for (var i = 1; i < order.Length; i++)
+        {
+            order[i].JoinedTo = order[i - 1];
+        }
+
+        var kept = redoing ? 1 : order.Length - 1;
+        foreach (var part in order.Take(kept))
+        {
+            undo.AddLast(part);
+        }
+
+        foreach (var part in order.Skip(kept).Reverse())
+        {
+            redo.Push(part);
+        }
+    }
+
     public void Clear()
     {
         Generation++;
@@ -177,8 +212,10 @@ internal sealed record CellsEdited(IReadOnlyList<CellChange> Changes, EditArea? 
 // Corners are held as objects, so the area follows inserted and deleted rows and columns
 internal sealed record EditArea(SheetRow Top, SheetColumn Left, SheetRow Bottom, SheetColumn Right);
 
+internal readonly record struct StepArea(CellRange Range, EditArea? Corners);
+
 // Holds the row and column objects themselves, so entries that point at their cells stay valid
-internal abstract record StructureEdited(Axis Axis, IReadOnlyList<ISizedLine> Lines, bool Inserted, int Index, bool InheritFromNext, CellRange Before, CellRange After) : EditEntry
+internal abstract record StructureEdited(Axis Axis, IReadOnlyList<ISizedLine> Lines, bool Inserted, int Index, bool InheritFromNext, StepArea Before, StepArea After) : EditEntry
 {
     // Whether the rows are in the sheet now; rows the app removed are not put back by redo
     public bool Present { get; set; }
@@ -286,10 +323,10 @@ internal abstract record StructureEdited(Axis Axis, IReadOnlyList<ISizedLine> Li
     }
 }
 
-internal sealed record RowsEdited(bool Inserted, IReadOnlyList<SheetRow> Rows, int Index, bool InheritFromNext, CellRange Before, CellRange After)
+internal sealed record RowsEdited(bool Inserted, IReadOnlyList<SheetRow> Rows, int Index, bool InheritFromNext, StepArea Before, StepArea After)
     : StructureEdited(Axis.Row, Rows, Inserted, Index, InheritFromNext, Before, After);
 
-internal sealed record ColumnsEdited(bool Inserted, IReadOnlyList<SheetColumn> Columns, int Index, bool InheritFromNext, CellRange Before, CellRange After)
+internal sealed record ColumnsEdited(bool Inserted, IReadOnlyList<SheetColumn> Columns, int Index, bool InheritFromNext, StepArea Before, StepArea After)
     : StructureEdited(Axis.Column, Columns, Inserted, Index, InheritFromNext, Before, After)
 {
     public IReadOnlyDictionary<SheetRow, CellData?[]>? Cells { get; set; }

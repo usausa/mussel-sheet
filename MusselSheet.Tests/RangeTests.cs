@@ -269,7 +269,7 @@ public sealed class RangeTests : BunitContext
     }
 
     [Fact]
-    public async Task UndoingAPasteLeavesAddedRowsThatTheAppSplit()
+    public async Task UndoingAPasteTakesAwayTheAddedRowsThatTheAppSplit()
     {
         var sheet = NumberSheet(1, 1);
         var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Pasting, static x => x.AddRows = true));
@@ -278,11 +278,40 @@ public sealed class RangeTests : BunitContext
 
         var undone = await Undo(cut);
 
-        int[] area = [0, 0, 3, 0];
-        Assert.Equal(area, undone);
-        Assert.Equal(4, sheet.RowCount);
+        int[] cell = [0, 0, 0, 0];
+        Assert.Equal(cell, undone);
+        Assert.Equal(2, sheet.RowCount);
         Assert.All(Values(sheet), Assert.Null);
         Assert.False(cut.Instance.CanUndo);
+
+        await cut.InvokeAsync(cut.Instance.RedoAsync);
+
+        object?[] pasted = [1m, 2m, null, 3m];
+        Assert.Equal(pasted, sheet.Rows.Select(x => sheet.GetValue(x.Index, 0)));
+        Assert.False(cut.Instance.CanRedo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoingAPasteSelectsTheSameCellsAfterTheAppInsertsBetweenThemAndTheAddedRows(bool readOnly)
+    {
+        var sheet = NumberSheet(3, 2);
+        sheet.Range("*").Configure(x => x.ReadOnly = readOnly);
+        var cut = Render<MusselSheetView>(p => p.Add(x => x.Sheet, sheet).Add(x => x.Pasting, static x => x.AddRows = true));
+        await Paste(cut, CellRange.Cell(1, 1), "1\r\n2\r\n3\r\n");
+        await cut.InvokeAsync(() => sheet.InsertRows(2, 1));
+        await cut.InvokeAsync(() => sheet.InsertColumns(0, 1));
+
+        var undone = await Undo(cut);
+
+        int[] cell = [1, 2, 1, 2];
+        Assert.Equal(cell, undone);
+
+        var redone = await Redo(cut);
+
+        int[] area = [1, 2, 4, 2];
+        Assert.Equal(area, redone);
     }
 
     [Fact]
